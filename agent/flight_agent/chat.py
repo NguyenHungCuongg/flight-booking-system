@@ -17,14 +17,18 @@ from langchain_core.exceptions import ModelAPIError, ModelConnectionError, Model
 from langchain_core.messages import AIMessage, HumanMessage, messages_from_dict, messages_to_dict
 
 from flight_agent.backend import Backend, BackendError
-from flight_agent.core import Constraints, Harness, Proposal, StopRun
+from flight_agent.core import PROPOSAL_TTL_SECONDS, Constraints, Harness, Proposal, StopRun
 from flight_agent.react import run_turn
 
 VN = timezone(timedelta(hours=7))   # giờ Việt Nam, thống nhất với app.py
 CHAT_TTL_SECONDS = 7 * 86_400.0     # giữ lịch sử chat tối đa 7 ngày
-MAX_CHATS = 500                     # giới hạn tổng số chat lưu trữ
+MAX_CHATS_PER_OWNER = 30            # giới hạn số chat lưu trữ cho mỗi chủ sở hữu
 LIST_CHATS_LIMIT = 20               # số cuộc trò chuyện gần nhất trả về cho mỗi khách
 TITLE_MAX = 60                      # độ dài tối đa của tiêu đề chat
+
+
+class ChatLimitError(Exception):
+    """Ném ra khi chủ sở hữu chạm trần lưu trữ và mọi chat đều đang giữ đề xuất còn hạn."""
 
 # Lỗi tạm thời của API LLM không phải lỗi của agent. Key hay tên model sai (401/404) vẫn làm crash.
 INFRA_ERRORS = (openai.RateLimitError, openai.APITimeoutError, openai.APIConnectionError,
@@ -54,8 +58,9 @@ class Chat:
 
 
 class Chats:
-    def __init__(self, db_path: str | Path = ":memory:"):
+    def __init__(self, db_path: str | Path = ":memory:", max_chats_per_owner: int = MAX_CHATS_PER_OWNER):
         self._chats: dict[str, Chat] = {}
+        self._max_chats_per_owner = max_chats_per_owner
         self._db_lock = threading.RLock()
         self._conn = sqlite3.connect(str(db_path), check_same_thread=False)
         with self._db_lock, self._conn:
@@ -63,32 +68,76 @@ class Chats:
             # Bảng v2 cũ gắn chat theo cột `session` (JSESSIONID tạm): không thể quy về user_id an toàn nên tạo lại sạch.
             if cols and "owner" not in cols:
                 self._conn.execute("DROP TABLE chats")
+                cols = set()
             self._conn.execute(
                 "CREATE TABLE IF NOT EXISTS chats ("
                 "id TEXT PRIMARY KEY, owner TEXT NOT NULL, title TEXT NOT NULL DEFAULT '', "
-                "updated_at REAL NOT NULL, payload TEXT NOT NULL)"
+                "updated_at REAL NOT NULL, payload TEXT NOT NULL, proposal_expires_at REAL)"
             )
             self._conn.execute(
                 "CREATE INDEX IF NOT EXISTS idx_chats_owner_updated ON chats(owner, updated_at DESC)"
             )
+            # Bảng v3 đã có `owner` nhưng chưa có cột `proposal_expires_at`: thêm cột và điền lại từ payload.
+            if cols and "proposal_expires_at" not in cols:
+                self._conn.execute("ALTER TABLE chats ADD COLUMN proposal_expires_at REAL")
+                for cid, raw in self._conn.execute("SELECT id, payload FROM chats").fetchall():
+                    prop = json.loads(raw).get("proposal")
+                    if isinstance(prop, dict) and prop.get("created_at") is not None:
+                        self._conn.execute(
+                            "UPDATE chats SET proposal_expires_at = ? WHERE id = ?",
+                            (prop["created_at"] + PROPOSAL_TTL_SECONDS, cid),
+                        )
 
-    def create(self, owner: str) -> Chat:
-        chat = Chat(uuid4().hex, owner)
-        with self._db_lock:
-            self._chats[chat.id] = chat
-            self.save(chat)
-        return chat
+    def _has_live_proposal(self, chat_id: str, proposal_expires_at: float | None, now: float) -> bool:
+        """Kiểm tra chat có đang giữ đề xuất còn hạn hay không (ưu tiên trạng thái trong RAM)."""
+        chat = self._chats.get(chat_id)
+        if chat is not None:
+            return bool(chat.harness.proposal and not chat.harness.proposal.is_expired(now))
+        return proposal_expires_at is not None and proposal_expires_at > now
 
-    def save(self, chat: Chat) -> None:
-        if chat.deleted:
+    def _purge_expired(self, now: float) -> None:
+        """Xoá mọi chat quá hạn CHAT_TTL_SECONDS trong RAM và SQLite."""
+        cutoff = now - CHAT_TTL_SECONDS
+        for cid in [k for k, c in self._chats.items() if c.updated_at < cutoff]:
+            c = self._chats.pop(cid, None)
+            if c is not None:
+                c.deleted = True
+        self._conn.execute("DELETE FROM chats WHERE updated_at < ?", (cutoff,))
+
+    def _evict_owner(self, owner: str, target_max: int, now: float,
+                     keep_id: str | None = None, strict: bool = False) -> None:
+        """Dọn bớt chat cũ nhất của riêng `owner` về tối đa `target_max`, giữ lại chat có đề xuất còn hạn."""
+        rows = self._conn.execute(
+            "SELECT id, proposal_expires_at FROM chats WHERE owner = ? ORDER BY updated_at ASC, rowid ASC",
+            (owner,),
+        ).fetchall()
+        need = len(rows) - target_max
+        if need <= 0:
             return
+        evictable = [
+            cid for cid, exp in rows
+            if cid != keep_id and not self._has_live_proposal(cid, exp, now)
+        ]
+        if strict and len(evictable) < need:
+            raise ChatLimitError(
+                "Bạn đang có quá nhiều đề xuất chờ duyệt. Vui lòng duyệt, sửa hoặc xoá bớt cuộc trò chuyện cũ."
+            )
+        for cid in evictable[:need]:
+            c = self._chats.pop(cid, None)
+            if c is not None:
+                c.deleted = True
+            self._conn.execute("DELETE FROM chats WHERE id = ? AND owner = ?", (cid, owner))
+
+    def _serialize(self, chat: Chat, now: float) -> tuple[str, float | None]:
+        """Chuẩn hoá tiêu đề, dọn đề xuất hết hạn và tuần tự hoá payload kèm hạn đề xuất."""
         if not chat.title:
             first = next((e.get("text", "") for e in chat.shown if e.get("from") == "user"), "")
             if first:
                 chat.title = make_title(first)
         h = chat.harness
-        if h.proposal and h.proposal.is_expired():
+        if h.proposal and h.proposal.is_expired(now):
             h.proposal = None
+        proposal_expires_at = (h.proposal.created_at + PROPOSAL_TTL_SECONDS) if h.proposal else None
         payload = json.dumps({
             "shown": chat.shown,
             "history": messages_to_dict(chat.history),
@@ -97,26 +146,39 @@ class Chats:
             "proposal": asdict(h.proposal) if h.proposal else None,
             "known_names": {k: list(v) for k, v in h.known_names.items()},
         }, ensure_ascii=False)
+        return payload, proposal_expires_at
+
+    def create(self, owner: str) -> Chat:
         now = time.time()
-        chat.updated_at = now
+        with self._db_lock, self._conn:
+            self._purge_expired(now)
+            self._evict_owner(owner, self._max_chats_per_owner - 1, now, strict=True)
+            chat = Chat(uuid4().hex, owner, updated_at=now)
+            self._chats[chat.id] = chat
+            payload, proposal_expires_at = self._serialize(chat, now)
+            self._conn.execute(
+                "INSERT OR REPLACE INTO chats(id, owner, title, updated_at, payload, proposal_expires_at) "
+                "VALUES (?, ?, ?, ?, ?, ?)",
+                (chat.id, chat.owner, chat.title, now, payload, proposal_expires_at),
+            )
+            return chat
+
+    def save(self, chat: Chat) -> None:
+        if chat.deleted:
+            return
+        now = time.time()
         with self._db_lock, self._conn:
             if chat.deleted:
                 return
-            for cid in [k for k, c in self._chats.items() if now - c.updated_at > CHAT_TTL_SECONDS]:
-                self._chats.pop(cid, None)
-            if len(self._chats) > MAX_CHATS:
-                oldest = sorted(self._chats.values(), key=lambda c: c.updated_at)[:len(self._chats) - MAX_CHATS]
-                for c in oldest:
-                    self._chats.pop(c.id, None)
-            self._conn.execute("DELETE FROM chats WHERE updated_at < ?", (now - CHAT_TTL_SECONDS,))
+            payload, proposal_expires_at = self._serialize(chat, now)
+            chat.updated_at = now
+            self._purge_expired(now)
             self._conn.execute(
-                "INSERT OR REPLACE INTO chats(id, owner, title, updated_at, payload) VALUES (?, ?, ?, ?, ?)",
-                (chat.id, chat.owner, chat.title, now, payload),
+                "INSERT OR REPLACE INTO chats(id, owner, title, updated_at, payload, proposal_expires_at) "
+                "VALUES (?, ?, ?, ?, ?, ?)",
+                (chat.id, chat.owner, chat.title, now, payload, proposal_expires_at),
             )
-            self._conn.execute(
-                "DELETE FROM chats WHERE id NOT IN (SELECT id FROM chats ORDER BY updated_at DESC LIMIT ?)",
-                (MAX_CHATS,),
-            )
+            self._evict_owner(chat.owner, self._max_chats_per_owner, now, keep_id=chat.id, strict=False)
 
     def get(self, chat_id: str, owner: str) -> Chat | None:
         now = time.time()

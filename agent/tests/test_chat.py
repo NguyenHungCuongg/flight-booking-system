@@ -456,5 +456,90 @@ def test_sqlite_migrates_legacy_session_table_cleanly(tmp_path):
     assert store.list_for("user:3")[0]["chatId"] == c.id
 
 
+def test_per_owner_cap_evicts_only_same_owner_and_never_touches_other_owners(tmp_path):
+    from flight_agent.chat import Chats
+    from flight_agent.core import Proposal
+    store = Chats(tmp_path / "chats.sqlite3", max_chats_per_owner=3)
+    b1 = store.create("user:B")
+    b1.shown.append({"from": "user", "text": "Chat của B"})
+    b1.harness.proposal = Proposal("p-b", {"journeys": []}, 1_850_000, {"type": "proposal"})
+    store.save(b1)
 
+    created_a = [store.create("user:A") for _ in range(6)]
+    # User A chỉ còn 3 chat mới nhất; User B vẫn còn nguyên chat và proposal trong cả RAM lẫn SQLite.
+    assert [store.get(c.id, "user:A") is not None for c in created_a] == [False, False, False, True, True, True]
+    assert created_a[0].deleted is True
+    assert store.get(b1.id, "user:B") is b1
+    assert store.get(b1.id, "user:B").harness.proposal.id == "p-b"
+
+    reloaded = Chats(tmp_path / "chats.sqlite3", max_chats_per_owner=3)
+    b_after = reloaded.get(b1.id, "user:B")
+    assert b_after is not None and b_after.harness.proposal is not None and b_after.harness.proposal.id == "p-b"
+
+
+def test_per_owner_eviction_preserves_live_proposals_and_rejects_when_all_locked(tmp_path):
+    from flight_agent.chat import ChatLimitError, Chats
+    from flight_agent.core import PROPOSAL_TTL_SECONDS, Proposal
+    store = Chats(tmp_path / "chats.sqlite3", max_chats_per_owner=2)
+    c1 = store.create("user:A")
+    c1.harness.proposal = Proposal("p1", {"journeys": []}, 1_850_000, {"type": "proposal"})
+    store.save(c1)
+    c2 = store.create("user:A")
+
+    # Tạo c3: c1 cũ hơn nhưng có proposal đang mở -> phải giữ c1 và evict c2.
+    c3 = store.create("user:A")
+    assert store.get(c1.id, "user:A") is c1
+    assert store.get(c2.id, "user:A") is None
+    assert store.get(c3.id, "user:A") is c3
+
+    # Gắn proposal cho c3 -> cả 2 slot của user:A đều có proposal còn hạn -> từ chối tạo mới.
+    c3.harness.proposal = Proposal("p3", {"journeys": []}, 1_900_000, {"type": "proposal"})
+    store.save(c3)
+    with pytest.raises(ChatLimitError):
+        store.create("user:A")
+    assert store.get(c1.id, "user:A") is c1 and store.get(c3.id, "user:A") is c3
+
+    # Sau khi proposal của c1 hết hạn 15 phút, c1 tự trở nên evictable và tạo chat mới thành công.
+    c1.harness.proposal.created_at -= PROPOSAL_TTL_SECONDS + 10.0
+    c4 = store.create("user:A")
+    assert store.get(c1.id, "user:A") is None
+    assert store.get(c3.id, "user:A") is c3
+    assert store.get(c4.id, "user:A") is c4
+
+
+def test_sqlite_v3_migration_backfills_proposal_expires_at_and_protects_live_proposal(tmp_path):
+    import json
+    import sqlite3
+    import time
+    from flight_agent.chat import Chats
+    db = tmp_path / "v3.sqlite3"
+    now = time.time()
+    payload_with_prop = json.dumps({
+        "shown": [{"from": "user", "text": "Đặt vé"}],
+        "history": [],
+        "constraints": None,
+        "found": [],
+        "proposal": {
+            "id": "p-old", "body": {"journeys": []}, "total": 1_850_000,
+            "card": {"type": "proposal"}, "action": "hold", "created_at": now,
+        },
+        "known_names": {},
+    })
+    payload_plain = json.dumps({"shown": [], "history": [], "constraints": None, "found": [],
+                                "proposal": None, "known_names": {}})
+    with sqlite3.connect(db) as conn:
+        conn.execute(
+            "CREATE TABLE chats (id TEXT PRIMARY KEY, owner TEXT NOT NULL, title TEXT NOT NULL DEFAULT '', "
+            "updated_at REAL NOT NULL, payload TEXT NOT NULL)"
+        )
+        conn.execute("INSERT INTO chats VALUES ('c-prop', 'user:3', 'Đặt vé', ?, ?)", (now - 50, payload_with_prop))
+        conn.execute("INSERT INTO chats VALUES ('c-plain', 'user:3', '', ?, ?)", (now - 10, payload_plain))
+
+    store = Chats(db, max_chats_per_owner=2)
+    c_new = store.create("user:3")
+    # c-prop cũ hơn nhưng có proposal còn hạn từ DB v3 -> phải được giữ lại, c-plain bị evict.
+    kept = store.get("c-prop", "user:3")
+    assert kept is not None and kept.harness.proposal is not None and kept.harness.proposal.id == "p-old"
+    assert store.get("c-plain", "user:3") is None
+    assert store.get(c_new.id, "user:3") is c_new
 
