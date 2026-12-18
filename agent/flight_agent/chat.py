@@ -346,16 +346,34 @@ def approve(chat: Chat, model, proposal_id: str, backend: Backend, today: str,
                 store.save(chat)
             log_turn(chat.id, "approve_cancel", h, int((time.monotonic() - t0) * 1000))
             return _result(chat, reply)
+
+        def _abort_handoff() -> dict:
+            out = _handoff(chat)
+            if store is not None:
+                store.save(chat)
+            log_turn(chat.id, "approve", h, int((time.monotonic() - t0) * 1000))
+            return out
+
+        # Kiểm tra lại giá ngay trước khi giữ chỗ để chặn TOCTOU trong cửa sổ 15 phút.
+        try:
+            fresh = backend.post("/api/bookings/quote", proposal.body)
+        except BackendError as e:
+            if e.status in (401, 403):
+                h.backend_error(e)
+            else:
+                h.requote_error = e.detail or e.code
+                h.stop("requote_failed")
+            return _abort_handoff()
+        if fresh.get("totalAmount") != proposal.total:
+            h.price_change = (proposal.total, fresh.get("totalAmount"))
+            h.stop("price_changed")
+            return _abort_handoff()
         try:
             created = backend.post("/api/bookings", proposal.body)
         except BackendError as e:
             if e.status in (401, 403):
                 h.backend_error(e)
-                out = _handoff(chat)
-                if store is not None:
-                    store.save(chat)
-                log_turn(chat.id, "approve", h, int((time.monotonic() - t0) * 1000))
-                return out
+                return _abort_handoff()
             return turn(chat, model, f"[Hệ thống] Giữ chỗ thất bại: {e.code}: {e.detail}. "
                                      "Đề xuất chuyến khác nếu còn chuyến thoả ràng buộc.", backend, today, store=store)
         code = created["code"]
@@ -365,13 +383,11 @@ def approve(chat: Chat, model, proposal_id: str, backend: Backend, today: str,
         except BackendError:
             done = False
         if not done:
+            # Kiểm tra lại bằng /quote đã chặn TOCTOU 15 phút; nếu vẫn lệch trong cửa sổ mili-giây
+            # sau khi tạo đơn hoặc đọc lại lỗi thì bàn giao link /bookings/{code}, không tự ý huỷ mù đơn thật.
             h.held_code = code
             h.stop("hold_mismatch")
-            out = _handoff(chat)
-            if store is not None:
-                store.save(chat)
-            log_turn(chat.id, "approve", h, int((time.monotonic() - t0) * 1000))
-            return out
+            return _abort_handoff()
         expires = detail["holdExpiresAt"]
         reply = f"Đã giữ chỗ {code}, hết hạn lúc {expires[11:16]} ngày {expires[8:10]}/{expires[5:7]}/{expires[:4]}."
         chat.history = [*chat.history, AIMessage(reply)]

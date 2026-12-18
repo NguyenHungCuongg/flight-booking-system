@@ -26,7 +26,7 @@ Mỗi đợt dưới đây có phạm vi độc lập, khuyến nghị viết th
 | Mã | Đợt | Ưu tiên | Hạng mục cần sửa | Phạm vi file chính | Trạng thái |
 |---|---|---|---|---|---|
 | **H-01** | Đợt 1 | **P0** | Chuyển giới hạn chat sang theo `owner`, rate-limit `POST /agent/chats`, không evict chat có `Proposal` đang mở | `agent/flight_agent/chat.py`, `app.py` | [x] |
-| **H-02** | Đợt 1 | **P0** | Chống TOCTOU trong cửa sổ 15 phút khi `approve()` (re-quote trước khi hold; tuỳ chọn `expectedTotalAmount` ở Backend) | `agent/flight_agent/chat.py` *(tuỳ chọn `backend/`)* | [ ] |
+| **H-02** | Đợt 1 | **P0** | Chống TOCTOU trong cửa sổ 15 phút khi `approve()` (re-quote trước khi hold; tuỳ chọn `expectedTotalAmount` ở Backend) | `agent/flight_agent/chat.py` *(tuỳ chọn `backend/`)* | [x] |
 | **H-03** | Đợt 1 | **P0** | Kiểm tra `role == "CUSTOMER"` ngay trong `require_owner()` để chặn `STAFF`/`ADMIN` dùng trợ lý | `agent/flight_agent/app.py` | [x] |
 | **H-04** | Đợt 2 | **P1** | Chặn chạy đồng thời theo `owner`/`chat_id` (`409 Conflict`) + bật SQLite `WAL` & `busy_timeout` | `agent/flight_agent/app.py`, `chat.py` | [ ] |
 | **H-05** | Đợt 2 | **P1** | Bổ sung hạn mức token theo giờ/ngày cho từng `owner` (chống Denial of Wallet) | `agent/flight_agent/app.py`, `chat.py` | [ ] |

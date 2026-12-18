@@ -266,6 +266,8 @@ class Harness:
     recent: deque = field(default_factory=lambda: deque(maxlen=LOOP_WINDOW))
     held_code: str | None = None                         # booking đọc lại không khớp (hold_mismatch)
     cancel_code: str | None = None                       # booking huỷ không thành công (cancel_failed)
+    price_change: tuple[int, int | None] | None = None   # (giá đã duyệt, giá re-quote) khi lệch giá
+    requote_error: str | None = None                     # chi tiết lỗi khi gọi lại /quote thất bại
     on_step: Callable[[dict], None] | None = None        # báo từng dòng trace cho trang (stream SSE)
     # LangGraph chạy các tool call của cùng một AIMessage song song: mỗi lúc chỉ một tool được chạy.
     tool_lock: threading.Lock = field(default_factory=threading.Lock)
@@ -275,6 +277,7 @@ class Harness:
         self.trace, self.cards, self.stop_reason, self.model_calls = [], [], None, 0
         self.failed_steps, self.started_at, self.tokens_used, self.bad_citations = 0, time.monotonic(), 0, []
         self.recent, self.held_code, self.cancel_code, self.on_step = deque(maxlen=LOOP_WINDOW), None, None, on_step
+        self.price_change, self.requote_error = None, None
 
     @property
     def tools(self) -> list:
@@ -871,6 +874,18 @@ class Harness:
                         "Bạn muốn đổi ngày không?")
         else:
             no_match = f"Không có chuyến nào ngày {c.date if c else '-'}. Bạn muốn đổi sang ngày khác không?"
+        if self.price_change and self.price_change[1] is not None:
+            old, new = self.price_change
+            price_changed = (f"Giá vé đã thay đổi từ {_vnd(old)} đ sang {_vnd(new)} đ so với thẻ đã duyệt, "
+                             f"nên hệ thống chưa giữ chỗ. Bạn nhắn mình báo giá lại hay tự đặt trên {url}?")
+        else:
+            price_changed = ("Giá vé đã thay đổi so với thẻ đã duyệt, nên hệ thống chưa giữ chỗ. "
+                             f"Bạn nhắn mình báo giá lại hay tự đặt trên {url}?")
+        requote_failed = (f"Không thể giữ chỗ theo thẻ đã duyệt vì kiểm tra lại giá thất bại "
+                          f"({self.requote_error}). Bạn nhắn mình tìm lại hay tự đặt trên {url}?"
+                          if self.requote_error
+                          else "Không thể giữ chỗ theo thẻ đã duyệt vì kiểm tra lại giá thất bại. "
+                               f"Bạn nhắn mình tìm lại hay tự đặt trên {url}?")
         questions = {
             "no_match": no_match,
             "budget": f"Trợ lý đã dùng hết {BUDGET} lần gọi mô hình cho lượt này. {retry}",
@@ -882,6 +897,8 @@ class Harness:
             "forbidden": "Trợ lý chỉ dùng cho tài khoản khách hàng. Bạn đăng nhập bằng tài khoản khách hàng nhé?",
             "international": "Hành trình quốc tế cần khai hộ chiếu, trợ lý chưa hỗ trợ. "
                              f"Bạn đặt chuyến này trên {url} nhé?",
+            "price_changed": price_changed,
+            "requote_failed": requote_failed,
             "hold_mismatch": f"Booking {self.held_code} đọc lại không khớp với thẻ đã duyệt. "
                              f"Bạn kiểm tra ở /bookings/{self.held_code} nhé?",
             "cancel_failed": f"Không huỷ được đặt chỗ {self.cancel_code}. "

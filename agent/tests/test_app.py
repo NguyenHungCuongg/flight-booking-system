@@ -343,3 +343,23 @@ def test_create_chat_returns_409_when_all_owner_slots_have_open_proposals_and_is
     assert c.get(f"/agent/chats/{chat_b}", headers=h_b).json()["proposalId"] == pid_b
     held = c.post(f"/agent/chats/{chat_b}/proposals/{pid_b}/approve", headers=h_b)
     assert held.status_code == 200 and held.json()["cards"][0]["type"] == "held"
+
+
+def test_approve_endpoint_stops_on_price_change_without_creating_booking():
+    from tests.fakes import itinerary
+    fake = FakeBackend(flights=[itinerary(122, "VN122", "08:10", 1_850_000)])
+    c = client(fake, *hold_flow())
+    h = {"Cookie": COOKIE, "X-XSRF-TOKEN": "from-header"}
+    chat = c.post("/agent/chats", headers=h).json()["chatId"]
+    pid = sent(c, chat, "Đặt vé", h)["cards"][-1]["proposalId"]
+
+    fake.flights = [itinerary(122, "VN122", "08:10", 2_050_000)]
+    res = c.post(f"/agent/chats/{chat}/proposals/{pid}/approve", headers=h)
+    assert res.status_code == 200
+    assert res.json()["cards"][0]["type"] == "handoff"
+    assert "2.050.000 đ" in res.json()["cards"][0]["question"]
+    assert fake.holds == []
+    # Thẻ duyệt đã đóng trong read-back và không thể duyệt lại.
+    assert c.get(f"/agent/chats/{chat}", headers=h).json()["proposalId"] is None
+    assert c.post(f"/agent/chats/{chat}/proposals/{pid}/approve", headers=h).status_code == 404
+

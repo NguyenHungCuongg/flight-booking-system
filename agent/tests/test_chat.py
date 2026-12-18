@@ -543,3 +543,58 @@ def test_sqlite_v3_migration_backfills_proposal_expires_at_and_protects_live_pro
     assert store.get("c-plain", "user:3") is None
     assert store.get(c_new.id, "user:3") is c_new
 
+
+def test_approve_aborts_before_hold_when_price_changes_up_or_down(tmp_path):
+    from tests.fakes import itinerary
+    for new_price, expected_text in ((2_100_000, "2.100.000 đ"), (1_650_000, "1.650.000 đ")):
+        db = tmp_path / f"price-{new_price}.sqlite3"
+        store = Chats(db)
+        fake = FakeBackend(flights=[itinerary(122, "VN122", "08:10", 1_850_000)])
+        chat = store.create("user:3")
+        model = scripted(
+            call("set_constraints", **ROUTE),
+            call("search_flights"),
+            call("propose_hold", flight_ids=[122], fare_family_id=1, passengers=[PAX]),
+            AIMessage(content="Bấm Giữ chỗ nhé."),
+        )
+        out = turn(chat, model, "Đặt vé", fake.backend(), TODAY, store=store)
+        pid = out["cards"][-1]["proposalId"]
+
+        # Giá đổi trong cửa sổ 15 phút trước khi khách bấm Giữ chỗ.
+        fake.flights = [itinerary(122, "VN122", "08:10", new_price)]
+        result = approve(chat, scripted(), pid, fake.backend(), TODAY, store=store)
+
+        assert fake.holds == []
+        assert chat.harness.stop_reason == "price_changed"
+        assert [c["type"] for c in result["cards"]] == ["handoff"]
+        card = result["cards"][0]
+        assert "Chưa giữ chỗ, chưa trừ tiền." in card["doneSoFar"]
+        assert "1.850.000 đ" in card["question"] and expected_text in card["question"]
+        # Proposal đã bị huỷ bền vững cả trên SQLite.
+        reloaded = Chats(db).get(chat.id, "user:3")
+        assert reloaded is not None and reloaded.harness.proposal is None
+
+
+def test_approve_aborts_before_hold_when_requote_fails():
+    for err, expected_reason, expected_substr in (
+        ((409, "VOUCHER_INVALID"), "requote_failed", "Lỗi VOUCHER_INVALID"),
+        ((409, "SEATS_UNAVAILABLE"), "requote_failed", "Lỗi SEATS_UNAVAILABLE"),
+        ((503, "SERVICE_UNAVAILABLE"), "requote_failed", "Lỗi SERVICE_UNAVAILABLE"),
+        ((401, "UNAUTHENTICATED"), "unauthenticated", "Phiên đăng nhập đã hết hạn"),
+        ((403, "FORBIDDEN"), "forbidden", "tài khoản khách hàng"),
+    ):
+        fake = FakeBackend()
+        chat, _, out = proposed(fake)
+        pid = out["cards"][-1]["proposalId"]
+        fake.quote_error = err
+
+        result = approve(chat, scripted(), pid, fake.backend(), TODAY)
+        assert fake.holds == []
+        assert chat.harness.stop_reason == expected_reason
+        assert [c["type"] for c in result["cards"]] == ["handoff"]
+        assert "Chưa giữ chỗ, chưa trừ tiền." in result["cards"][0]["doneSoFar"]
+        assert expected_substr in result["cards"][0]["question"]
+        with pytest.raises(LookupError):
+            approve(chat, scripted(), pid, fake.backend(), TODAY)
+
+
