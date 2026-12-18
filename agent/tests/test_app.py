@@ -293,3 +293,53 @@ def test_non_customer_roles_are_rejected_with_403_across_agent_endpoints():
             assert res.json()["detail"] == "Trợ lý chỉ dùng cho tài khoản khách hàng."
 
 
+def test_create_chat_is_rate_limited_per_owner_independently_of_messages():
+    fake = FakeBackend(me_by_session={
+        "s1": {"id": 3, "fullName": "A", "email": "a@demo.local", "phone": "090", "role": "CUSTOMER", "status": "ACTIVE"},
+        "s2": {"id": 4, "fullName": "B", "email": "b@demo.local", "phone": "091", "role": "CUSTOMER", "status": "ACTIVE"},
+    })
+    app = create_app(model=scripted(*hold_flow() * 2), backend_url="http://be",
+                     transport=fake.transport, today=lambda: "2026-10-26",
+                     rate_limit=2, chat_rate_limit=2)
+    c = TestClient(app)
+    h_a, h_b = {"Cookie": "JSESSIONID=s1"}, {"Cookie": "JSESSIONID=s2"}
+
+    chat_a1 = c.post("/agent/chats", headers=h_a)
+    chat_a2 = c.post("/agent/chats", headers=h_a)
+    blocked_a = c.post("/agent/chats", headers=h_a)
+    assert chat_a1.status_code == 201 and chat_a2.status_code == 201
+    assert blocked_a.status_code == 429 and "quá nhanh" in blocked_a.json()["detail"]
+
+    # Bucket theo owner độc lập: user B vẫn tạo chat bình thường, và user A vẫn gửi đủ 2 tin nhắn.
+    assert c.post("/agent/chats", headers=h_b).status_code == 201
+    cid = chat_a1.json()["chatId"]
+    assert c.post(f"/agent/chats/{cid}/messages", json={"text": "1"}, headers=h_a).status_code == 200
+    assert c.post(f"/agent/chats/{cid}/messages", json={"text": "2"}, headers=h_a).status_code == 200
+
+
+def test_create_chat_returns_409_when_all_owner_slots_have_open_proposals_and_isolates_other_users():
+    fake = FakeBackend(me_by_session={
+        "s1": {"id": 3, "fullName": "A", "email": "a@demo.local", "phone": "090", "role": "CUSTOMER", "status": "ACTIVE"},
+        "s2": {"id": 4, "fullName": "B", "email": "b@demo.local", "phone": "091", "role": "CUSTOMER", "status": "ACTIVE"},
+    })
+    app = create_app(model=scripted(*hold_flow() * 3), backend_url="http://be",
+                     transport=fake.transport, today=lambda: "2026-10-26",
+                     chat_rate_limit=20, max_chats_per_owner=2)
+    c = TestClient(app)
+    h_a, h_b = {"Cookie": "JSESSIONID=s1"}, {"Cookie": "JSESSIONID=s2"}
+
+    # User B tạo 1 chat có proposal đang mở.
+    chat_b = c.post("/agent/chats", headers=h_b).json()["chatId"]
+    pid_b = sent(c, chat_b, "Đặt vé", h_b)["cards"][-1]["proposalId"]
+
+    # User A tạo 2 chat đều có proposal đang mở -> chat thứ 3 của A bị 409.
+    for _ in range(2):
+        cid = c.post("/agent/chats", headers=h_a).json()["chatId"]
+        sent(c, cid, "Đặt vé", h_a)
+    r = c.post("/agent/chats", headers=h_a)
+    assert r.status_code == 409 and "đề xuất" in r.json()["detail"]
+
+    # User B hoàn toàn không bị ảnh hưởng và vẫn duyệt được proposal của mình.
+    assert c.get(f"/agent/chats/{chat_b}", headers=h_b).json()["proposalId"] == pid_b
+    held = c.post(f"/agent/chats/{chat_b}/proposals/{pid_b}/approve", headers=h_b)
+    assert held.status_code == 200 and held.json()["cards"][0]["type"] == "held"

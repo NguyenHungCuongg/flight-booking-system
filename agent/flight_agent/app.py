@@ -18,7 +18,7 @@ from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 
 from flight_agent.backend import Backend, BackendError
-from flight_agent.chat import Chat, Chats, approve, turn
+from flight_agent.chat import Chat, ChatLimitError, Chats, MAX_CHATS_PER_OWNER, approve, turn
 from flight_agent.model import make_model
 
 log = logging.getLogger(__name__)
@@ -35,24 +35,36 @@ class Message(BaseModel):
 
 def create_app(model=None, backend_url: str | None = None, transport: httpx.BaseTransport | None = None,
                today: Callable[[], str] = vn_today, rate_limit: int = 15,
-               rate_window: float = 60.0, db_path: str | None = None) -> FastAPI:
+               rate_window: float = 60.0, db_path: str | None = None,
+               chat_rate_limit: int = 10, max_chats_per_owner: int = MAX_CHATS_PER_OWNER) -> FastAPI:
     load_dotenv()
     model = model or make_model()
     backend_url = backend_url or os.environ.get("BACKEND_URL", "http://localhost:8080")
-    chats = Chats(db_path or os.environ.get("AGENT_DB_PATH", ":memory:"))
+    chats = Chats(db_path or os.environ.get("AGENT_DB_PATH", ":memory:"),
+                  max_chats_per_owner=max_chats_per_owner)
     rate_buckets: dict[str, deque[float]] = {}
+    chat_rate_buckets: dict[str, deque[float]] = {}
     rate_lock = threading.Lock()
     app = FastAPI(title="SkyLine agent")
 
-    def check_rate_limit(owner: str) -> None:
+    def _check_bucket(buckets: dict[str, deque[float]], owner: str, limit: int, detail: str) -> None:
+        """Giới hạn tần suất theo `owner` trên từng bucket riêng trong cửa sổ trượt `rate_window`."""
         now = time.monotonic()
         with rate_lock:
-            bucket = rate_buckets.setdefault(owner, deque())
+            bucket = buckets.setdefault(owner, deque())
             while bucket and now - bucket[0] > rate_window:
                 bucket.popleft()
-            if len(bucket) >= rate_limit:
-                raise HTTPException(429, "Bạn gửi tin nhắn quá nhanh. Vui lòng chờ ít giây rồi thử lại.")
+            if len(bucket) >= limit:
+                raise HTTPException(429, detail)
             bucket.append(now)
+
+    def check_rate_limit(owner: str) -> None:
+        _check_bucket(rate_buckets, owner, rate_limit,
+                      "Bạn gửi tin nhắn quá nhanh. Vui lòng chờ ít giây rồi thử lại.")
+
+    def check_chat_rate_limit(owner: str) -> None:
+        _check_bucket(chat_rate_buckets, owner, chat_rate_limit,
+                      "Bạn tạo cuộc trò chuyện mới quá nhanh. Vui lòng chờ ít giây rồi thử lại.")
 
     def backend(request: Request) -> Backend:
         # Cookie và X-XSRF-TOKEN chuyển tiếp nguyên từ request của trình duyệt (spec §5.2, §5.3).
@@ -88,7 +100,12 @@ def create_app(model=None, backend_url: str | None = None, transport: httpx.Base
 
     @app.post("/agent/chats", status_code=201)
     def create_chat(request: Request):
-        return {"chatId": chats.create(require_owner(request)).id}
+        owner = require_owner(request)
+        check_chat_rate_limit(owner)
+        try:
+            return {"chatId": chats.create(owner).id}
+        except ChatLimitError as e:
+            raise HTTPException(409, str(e))
 
     @app.get("/agent/chats/{chat_id}")
     def read_chat(chat_id: str, request: Request):
