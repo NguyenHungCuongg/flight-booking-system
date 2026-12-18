@@ -266,3 +266,30 @@ def test_delete_chat_during_running_turn_returns_immediately_and_does_not_resurr
     assert c.get("/agent/chats", headers=h).json()["chats"] == []
 
 
+def test_non_customer_roles_are_rejected_with_403_across_agent_endpoints():
+    fake = FakeBackend(me_by_session={
+        "cust": {"id": 3, "fullName": "Khách", "email": "c@demo.local", "phone": "090", "role": "CUSTOMER", "status": "ACTIVE"},
+        "staff": {"id": 2, "fullName": "Nhân viên", "email": "s@demo.local", "phone": "091", "role": "STAFF", "status": "ACTIVE"},
+        "admin": {"id": 1, "fullName": "Quản trị", "email": "a@demo.local", "phone": "092", "role": "ADMIN", "status": "ACTIVE"},
+        "norole": {"id": 5, "fullName": "Lạ", "email": "x@demo.local", "phone": "093", "status": "ACTIVE"},
+        "lower": {"id": 6, "fullName": "Lạ 2", "email": "y@demo.local", "phone": "094", "role": "customer", "status": "ACTIVE"},
+    })
+    # Model không có câu trả lời: nếu STAFF/ADMIN lọt qua tới LLM thì test sẽ ném StopIteration.
+    c = client(fake)
+    chat = c.post("/agent/chats", headers={"Cookie": "JSESSIONID=cust"}).json()["chatId"]
+
+    for sid in ("staff", "admin", "norole", "lower"):
+        h = {"Cookie": f"JSESSIONID={sid}"}
+        for res in (
+            c.get("/agent/chats", headers=h),
+            c.post("/agent/chats", headers=h),
+            c.get(f"/agent/chats/{chat}", headers=h),
+            c.delete(f"/agent/chats/{chat}", headers=h),
+            c.post(f"/agent/chats/{chat}/messages", json={"text": "Tìm vé"}, headers=h),
+            c.post(f"/agent/chats/{chat}/proposals/p1/dismiss", headers=h),
+            c.post(f"/agent/chats/{chat}/proposals/p1/approve", headers=h),
+        ):
+            assert res.status_code == 403
+            assert res.json()["detail"] == "Trợ lý chỉ dùng cho tài khoản khách hàng."
+
+

@@ -71,6 +71,8 @@ def create_app(model=None, backend_url: str | None = None, transport: httpx.Base
             if e.status == 403:
                 raise HTTPException(403, "Trợ lý chỉ dùng cho tài khoản khách hàng.")
             raise HTTPException(503, "Không kết nối được hệ thống. Hãy thử lại sau.")
+        if me.get("role") != "CUSTOMER":
+            raise HTTPException(403, "Trợ lý chỉ dùng cho tài khoản khách hàng.")
         return f"user:{me['id']}"
 
     def chat_of(request: Request, chat_id: str, owner: str | None = None) -> Chat:
