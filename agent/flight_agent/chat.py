@@ -319,11 +319,11 @@ def _handoff(chat: Chat, *before) -> dict:
 
 
 def turn(chat: Chat, model, text: str, backend: Backend, today: str, on_step=None,
-         store: Chats | None = None) -> dict:
+         store: Chats | None = None, cancel_event: threading.Event | None = None) -> dict:
     with chat.lock:
         t0 = time.monotonic()
         h = chat.harness
-        h.begin_turn(backend, today, on_step)
+        h.begin_turn(backend, today, on_step, cancel_event=cancel_event)
         before = h.proposal
         try:
             try:
@@ -335,6 +335,8 @@ def turn(chat: Chat, model, text: str, backend: Backend, today: str, on_step=Non
             except Exception:
                 h.proposal = before     # lượt hỏng không trả thẻ nào, nên đề xuất của nó không được duyệt
                 raise
+            if h.stop_reason == "cancelled":
+                h.proposal = before     # đề xuất tạo ra trong lượt bị huỷ không được giữ lại
             if h.stop_reason:
                 # Lần invoke bị huỷ có thể còn tool call chưa có kết quả: chỉ giữ tin nhắn của khách.
                 out = _handoff(chat, HumanMessage(text))

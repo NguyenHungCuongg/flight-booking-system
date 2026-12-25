@@ -696,6 +696,38 @@ def test_empty_recent_passengers_does_not_emit_memory_used_card():
     assert h.cards == []
 
 
+def test_cancel_event_stops_model_calls_skips_tools_and_keeps_earlier_stop_reason():
+    import threading
+    import pytest
+    from flight_agent.core import StopRun
+
+    ev = threading.Event()
+    ev.set()
+    h, fake = ready()
+    h.begin_turn(fake.backend(), "2026-10-26", cancel_event=ev)
+    with pytest.raises(StopRun):
+        h.before_model()
+    assert h.stop_reason == "cancelled" and h.model_calls == 0
+    assert "dừng lượt xử lý" in h.handoff()["question"]
+
+    # Tool sau khi huỷ: trả denied, không gọi backend.
+    h2, fake2 = ready()
+    h2.begin_turn(fake2.backend(), "2026-10-26", cancel_event=ev)
+    assert h2.execute("set_constraints", ROUTE)["status"] == "denied"
+    assert h2.stop_reason == "cancelled" and fake2.requests == [] and h2.constraints is None
+
+    # Đã có stop_reason trước đó (international) thì huỷ không ghi đè.
+    ev3 = threading.Event()
+    h3, fake3 = ready()
+    h3.begin_turn(fake3.backend(), "2026-10-26", cancel_event=ev3)
+    h3.execute("set_constraints", {**ROUTE, "destination": "BKK"})
+    assert h3.stop_reason == "international"
+    ev3.set()
+    with pytest.raises(StopRun):
+        h3.before_model()
+    assert h3.stop_reason == "international"
+
+
 
 
 

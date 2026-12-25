@@ -269,15 +269,17 @@ class Harness:
     price_change: tuple[int, int | None] | None = None   # (giá đã duyệt, giá re-quote) khi lệch giá
     requote_error: str | None = None                     # chi tiết lỗi khi gọi lại /quote thất bại
     on_step: Callable[[dict], None] | None = None        # báo từng dòng trace cho trang (stream SSE)
+    cancel_event: threading.Event | None = None          # cờ huỷ sớm lượt chat từ luồng ngoài
     # LangGraph chạy các tool call của cùng một AIMessage song song: mỗi lúc chỉ một tool được chạy.
     tool_lock: threading.Lock = field(default_factory=threading.Lock)
 
-    def begin_turn(self, backend: Backend, today: str, on_step: Callable[[dict], None] | None = None) -> None:
+    def begin_turn(self, backend: Backend, today: str, on_step: Callable[[dict], None] | None = None,
+                   cancel_event: threading.Event | None = None) -> None:
         self.backend, self.today = backend, today
         self.trace, self.cards, self.stop_reason, self.model_calls = [], [], None, 0
         self.failed_steps, self.started_at, self.tokens_used, self.bad_citations = 0, time.monotonic(), 0, []
         self.recent, self.held_code, self.cancel_code, self.on_step = deque(maxlen=LOOP_WINDOW), None, None, on_step
-        self.price_change, self.requote_error = None, None
+        self.price_change, self.requote_error, self.cancel_event = None, None, cancel_event
 
     @property
     def tools(self) -> list:
@@ -734,10 +736,21 @@ class Harness:
     def stop(self, reason: str) -> None:
         self.stop_reason = self.stop_reason or reason
 
+    def cancelled(self) -> bool:
+        """Khách đã yêu cầu dừng lượt xử lý hiện tại hay chưa."""
+        return self.cancel_event is not None and self.cancel_event.is_set()
+
+    def check_cancelled(self) -> None:
+        """Nếu lượt đã bị huỷ thì ghi lý do (không ghi đè lý do cũ) và ném StopRun."""
+        if self.cancelled():
+            self.stop("cancelled")
+            raise StopRun
+
     # ---- ngân sách: mọi lần gọi model đi qua đây
     def before_model(self) -> None:
         if self.stop_reason:
             raise StopRun
+        self.check_cancelled()
         if self.started_at and (time.monotonic() - self.started_at) > TURN_TIMEOUT_SECONDS:
             self.stop("timeout")
             raise StopRun
@@ -782,7 +795,10 @@ class Harness:
             return self._execute(tool, args)
 
     def _execute(self, tool: str, args: dict) -> dict:
-        if self.is_looping(tool, args):
+        if self.cancelled():
+            self.stop("cancelled")
+            result = {"status": "denied", "hint": "Khách đã dừng lượt xử lý."}
+        elif self.is_looping(tool, args):
             self.stop("loop")
             result = {"status": "denied", "hint": f"Lặp: {tool} với cùng tham số đã gọi {LOOP_REPEAT} lần."}
         elif reason := self.check_permission(tool, args):
@@ -903,6 +919,7 @@ class Harness:
                              f"Bạn kiểm tra ở /bookings/{self.held_code} nhé?",
             "cancel_failed": f"Không huỷ được đặt chỗ {self.cancel_code}. "
                              f"Bạn kiểm tra và tự huỷ ở /bookings/{self.cancel_code} nhé?",
+            "cancelled": f"Bạn đã dừng lượt xử lý này. Bạn nhắn lại yêu cầu mới hay tự đặt trên {url}?",
         }
         return {"type": "handoff", "doneSoFar": done,
                 "tried": [f"{t['tool']}({json.dumps(t['args'], ensure_ascii=False)}) → {t['status']}"

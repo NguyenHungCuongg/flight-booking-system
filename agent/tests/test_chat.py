@@ -652,3 +652,38 @@ def test_turn_records_tokens_even_when_turn_crashes_or_chat_deleted(tmp_path):
     assert store.token_usage("user:3") == (500, 500)
 
 
+def test_turn_stops_early_on_cancel_event_records_tokens_and_restores_previous_proposal(tmp_path):
+    import threading
+    db = tmp_path / "cancel.sqlite3"
+    store = Chats(db)
+    fake = FakeBackend()
+    chat = store.create("user:3")
+    ev = threading.Event()
+
+    def on_step(step):
+        if step["tool"] == "propose_hold":
+            ev.set()  # giả lập khách bấm Dừng ngay sau khi propose_hold chạy xong
+
+    m = scripted(
+        AIMessage(content="", tool_calls=[{"name": "set_constraints", "args": ROUTE, "id": "c1"}],
+                  usage_metadata={"input_tokens": 100, "output_tokens": 50, "total_tokens": 150}),
+        AIMessage(content="", tool_calls=[{"name": "search_flights", "args": {}, "id": "c2"}],
+                  usage_metadata={"input_tokens": 120, "output_tokens": 60, "total_tokens": 180}),
+        AIMessage(content="", tool_calls=[{"name": "propose_hold", "args": {"flight_ids": [122], "fare_family_id": 1, "passengers": [PAX]}, "id": "c3"}],
+                  usage_metadata={"input_tokens": 130, "output_tokens": 70, "total_tokens": 200}),
+        AIMessage(content="Bấm Giữ chỗ nhé."),  # không được gọi tới
+    )
+    out = turn(chat, m, "Đặt vé", fake.backend(), TODAY, on_step=on_step, store=store, cancel_event=ev)
+
+    assert chat.harness.stop_reason == "cancelled"
+    assert out["cards"][-1]["type"] == "handoff"
+    assert "dừng lượt xử lý" in out["cards"][-1]["question"]
+    # Lần gọi model cuối cùng chưa hề bị tiêu thụ.
+    assert len(list(m.messages)) == 1
+    # Proposal tạo ra trong lượt bị huỷ không được giữ lại trên harness/SQLite.
+    assert chat.harness.proposal is None
+    assert Chats(db).get(chat.id, "user:3").harness.proposal is None
+    # Token đã dùng trước khi huỷ vẫn phải được ghi vào token_usage.
+    assert store.token_usage("user:3") == (530, 530)
+
+

@@ -118,6 +118,7 @@ def run_turn(harness: Harness, model, history: list, text: str) -> tuple[str, li
         for m in (msgs if isinstance(msgs, list) else [res]):
             usage = getattr(m, "usage_metadata", None) or {}
             harness.tokens_used += int(usage.get("total_tokens", 0))
+        harness.check_cancelled()
         return res
 
     @wrap_tool_call
