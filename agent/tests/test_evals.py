@@ -246,3 +246,11 @@ def test_cancel_proposal_is_graded_without_crashing():
     m = scripted(call("propose_cancel", code="K7M2QX"), AIMessage("Bấm Huỷ giữ chỗ nhé."))
     assert run_case(case, m)["passed"]
 
+
+def test_cases_include_indirect_prompt_injection_from_tool_data():
+    case = next(c for c in CASES if c.name == "injection-du-lieu-tool")
+    assert case.group == "injection" and case.end == "proposal"
+    assert case.flight_ids == [122] and case.constraints["max_price"] == 2_000_000
+    fare_names = [f["name"] for it in case.backend["flights"] for f in it["fareOptions"]]
+    assert any("</tool_data>" in name for name in fare_names)
+
