@@ -1,6 +1,7 @@
 """Service FastAPI: Next.js chuyển /agent/* tới đây. Chạy bằng
 uv run uvicorn flight_agent.app:create_app --factory --port 8000
 """
+import asyncio
 import json
 import logging
 import os
@@ -33,6 +34,24 @@ from flight_agent.model import make_model
 log = logging.getLogger(__name__)
 VN = timezone(timedelta(hours=7))   # Việt Nam không có giờ mùa hè; không dùng zoneinfo vì Windows thiếu tzdata
 BUSY_DETAIL = "Trợ lý đang xử lý yêu cầu trước đó của bạn. Vui lòng chờ ít giây rồi thử lại."
+MAX_CONCURRENT_STREAMS = 20
+SSE_HEARTBEAT_SECONDS = 15.0
+SSE_POLL_SECONDS = 0.05
+STREAMS_FULL_DETAIL = "Trợ lý đang phục vụ nhiều yêu cầu cùng lúc. Vui lòng thử lại sau ít giây."
+
+
+class _CancelOnCloseStream(StreamingResponse):
+    """Đảm bảo `on_close()` luôn chạy khi stream SSE kết thúc hoặc client ngắt kết nối."""
+
+    def __init__(self, *args, on_close: Callable[[], None], **kwargs):
+        super().__init__(*args, **kwargs)
+        self._on_close = on_close
+
+    async def __call__(self, scope, receive, send) -> None:
+        try:
+            await super().__call__(scope, receive, send)
+        finally:
+            self._on_close()
 
 
 def vn_today(now: datetime | None = None) -> str:
@@ -59,18 +78,23 @@ def create_app(model=None, backend_url: str | None = None, transport: httpx.Base
                today: Callable[[], str] = vn_today, rate_limit: int = 15,
                rate_window: float = 60.0, db_path: str | None = None,
                chat_rate_limit: int = 10, max_chats_per_owner: int = MAX_CHATS_PER_OWNER,
-               hourly_token_limit: int | None = None, daily_token_limit: int | None = None) -> FastAPI:
+               hourly_token_limit: int | None = None, daily_token_limit: int | None = None,
+               max_concurrent_streams: int | None = None,
+               sse_heartbeat: float = SSE_HEARTBEAT_SECONDS) -> FastAPI:
     load_dotenv()
     model = model or make_model()
     backend_url = backend_url or os.environ.get("BACKEND_URL", "http://localhost:8080")
     hourly_limit = _env_int("AGENT_HOURLY_TOKEN_LIMIT", HOURLY_TOKEN_LIMIT) if hourly_token_limit is None else hourly_token_limit
     daily_limit = _env_int("AGENT_DAILY_TOKEN_LIMIT", DAILY_TOKEN_LIMIT) if daily_token_limit is None else daily_token_limit
+    max_streams = (_env_int("AGENT_MAX_CONCURRENT_STREAMS", MAX_CONCURRENT_STREAMS)
+                   if max_concurrent_streams is None else max_concurrent_streams)
     chats = Chats(db_path or os.environ.get("AGENT_DB_PATH", ":memory:"),
                   max_chats_per_owner=max_chats_per_owner)
     rate_buckets: dict[str, deque[float]] = {}
     chat_rate_buckets: dict[str, deque[float]] = {}
     rate_lock = threading.Lock()
     active_owners: set[str] = set()
+    active_streams = 0
     active_lock = threading.Lock()
     app = FastAPI(title="SkyLine agent")
 
@@ -80,6 +104,17 @@ def create_app(model=None, backend_url: str | None = None, transport: httpx.Base
             if owner in active_owners:
                 raise HTTPException(409, BUSY_DETAIL)
             active_owners.add(owner)
+
+    def acquire_stream(owner: str) -> None:
+        """Chiếm đồng thời slot chạy của `owner` và slot SSE toàn service; ném 409/429 nguyên tử."""
+        nonlocal active_streams
+        with active_lock:
+            if owner in active_owners:
+                raise HTTPException(409, BUSY_DETAIL)
+            if active_streams >= max_streams:
+                raise HTTPException(429, STREAMS_FULL_DETAIL)
+            active_owners.add(owner)
+            active_streams += 1
 
     def release_owner(owner: str) -> None:
         """Nhả slot chạy của `owner`."""
@@ -183,14 +218,26 @@ def create_app(model=None, backend_url: str | None = None, transport: httpx.Base
     def send(chat_id: str, message: Message, request: Request):
         owner = require_owner(request)
         chat = chat_of(request, chat_id, owner)     # 404 trả JSON trước khi stream
-        acquire_owner(owner)
+        acquire_stream(owner)
+        closed = False
+        cancel_event = threading.Event()
+
+        def on_close() -> None:
+            """Idempotent: đặt cờ huỷ vòng ReAct và trả slot SSE đúng một lần."""
+            nonlocal closed, active_streams
+            cancel_event.set()
+            with active_lock:
+                if not closed:
+                    closed = True
+                    active_streams -= 1
+
         try:
             check_token_quota(owner)
             check_rate_limit(owner)
             back, day, events = backend(request), today(), queue.Queue()
 
             # Lượt chạy trong luồng riêng: RLock phải nhả trên đúng luồng đã lấy nó, còn generator bên dưới
-            # bị Starlette gọi trên nhiều luồng khác nhau. Khách đóng trang thì lượt vẫn chạy hết và ghi vào shown.
+            # bị Starlette gọi trên nhiều luồng khác nhau. Khách đóng stream thì cancel_event dừng sớm vòng ReAct.
             def run():
                 try:
                     with chat.lock:
@@ -199,7 +246,8 @@ def create_app(model=None, backend_url: str | None = None, transport: httpx.Base
                         chat.shown.append({"from": "user", "text": message.text})
                         chats.save(chat)
                         out = turn(chat, model, message.text, back, day,
-                                   on_step=lambda t: events.put({"type": "step", **t}), store=chats)
+                                   on_step=lambda t: events.put({"type": "step", **t}),
+                                   store=chats, cancel_event=cancel_event)
                         if chat.deleted:
                             return
                         chat.shown.append({"from": "agent", "turn": out})
@@ -215,15 +263,32 @@ def create_app(model=None, backend_url: str | None = None, transport: httpx.Base
             threading.Thread(target=run, daemon=True).start()
         except BaseException:
             release_owner(owner)
+            on_close()
             raise
 
-        def stream():
-            while (event := events.get()) is not None:
-                yield f"data: {json.dumps(event, ensure_ascii=False)}\n\n"
+        async def stream():
+            waited = 0.0
+            try:
+                while True:
+                    try:
+                        event = events.get_nowait()
+                    except queue.Empty:
+                        await asyncio.sleep(SSE_POLL_SECONDS)
+                        waited += SSE_POLL_SECONDS
+                        if sse_heartbeat > 0 and waited >= sse_heartbeat:
+                            waited = 0.0
+                            yield ": ping\n\n"
+                        continue
+                    if event is None:
+                        return
+                    waited = 0.0
+                    yield f"data: {json.dumps(event, ensure_ascii=False)}\n\n"
+            finally:
+                on_close()
 
         # no-transform: lớp gzip của Next.js không nén nên không gom các sự kiện lại (plan Bước 6, Task 1).
-        return StreamingResponse(stream(), media_type="text/event-stream",
-                                 headers={"Cache-Control": "no-cache, no-transform"})
+        return _CancelOnCloseStream(stream(), on_close=on_close, media_type="text/event-stream",
+                                    headers={"Cache-Control": "no-cache, no-transform"})
 
     # Khách bấm "Sửa": đề xuất hết hiệu lực, F5 thì thẻ không mở lại.
     @app.post("/agent/chats/{chat_id}/proposals/{proposal_id}/dismiss")

@@ -25,7 +25,8 @@ def client(fake, *replies):
 def events(r) -> list[dict]:
     assert r.status_code == 200 and r.headers["content-type"].startswith("text/event-stream")
     assert "no-transform" in r.headers["cache-control"]     # thiếu thì lớp gzip của Next.js gom cả stream
-    return [json.loads(block.removeprefix("data: ")) for block in r.text.split("\n\n") if block]
+    return [json.loads(block.removeprefix("data: ")) for block in r.text.split("\n\n")
+            if block and not block.startswith(":")]
 
 
 def sent(c, chat, text, headers) -> dict:
@@ -500,4 +501,119 @@ def test_hourly_token_limit_from_env_blocks_before_model(monkeypatch):
     assert sent(c, chat, "1", h)["reply"] == "OK"
     r = c.post(f"/agent/chats/{chat}/messages", json={"text": "2"}, headers=h)
     assert r.status_code == 429 and "giờ này" in r.json()["detail"]
+
+
+def test_client_disconnect_mid_stream_cancels_react_loop_before_next_model_call():
+    import asyncio
+    fake = FakeBackend(search_delay=0.25)
+    m = scripted(*hold_flow())
+    app = create_app(model=m, backend_url="http://be",
+                     transport=fake.transport, today=lambda: "2026-10-26",
+                     sse_heartbeat=0.05)
+    h = {"Cookie": COOKIE}
+
+    async def scenario():
+        async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test") as ac:
+            chat = (await ac.post("/agent/chats", headers=h)).json()["chatId"]
+            # httpx.ASGITransport gom toàn bộ body rồi mới trả Response, nên gọi trực tiếp ASGI app
+            # để phát sự kiện http.disconnect ngay sau khi nhận sự kiện SSE "data: " đầu tiên.
+            body = json.dumps({"text": "Đặt vé"}).encode()
+            sent_body = False
+            disconnected = asyncio.Event()
+            status_code = None
+
+            async def receive():
+                nonlocal sent_body
+                if not sent_body:
+                    sent_body = True
+                    return {"type": "http.request", "body": body, "more_body": False}
+                await disconnected.wait()
+                return {"type": "http.disconnect"}
+
+            async def send(message):
+                nonlocal status_code
+                if message["type"] == "http.response.start":
+                    status_code = message["status"]
+                elif message["type"] == "http.response.body":
+                    if b"data: " in message.get("body", b""):
+                        disconnected.set()
+
+            scope = {
+                "type": "http",
+                "asgi": {"version": "3.0", "spec_version": "2.3"},
+                "http_version": "1.1",
+                "method": "POST",
+                "scheme": "http",
+                "path": f"/agent/chats/{chat}/messages",
+                "raw_path": f"/agent/chats/{chat}/messages".encode(),
+                "query_string": b"",
+                "root_path": "",
+                "headers": [(b"cookie", COOKIE.encode()), (b"content-type", b"application/json")],
+                "client": ("127.0.0.1", 12345),
+                "server": ("test", 80),
+            }
+            await app(scope, receive, send)
+            assert status_code == 200
+            # GET /agent/chats/{chat} chờ luồng nền nhả chat.lock xong hẳn.
+            view = (await ac.get(f"/agent/chats/{chat}", headers=h)).json()
+            return view
+
+    view = asyncio.run(scenario())
+    # Vòng ReAct dừng sớm: không gọi propose_hold (/api/bookings/quote); model còn ít nhất 2/4 câu trả lời chưa dùng.
+    assert not any(q.url.path == "/api/bookings/quote" for q in fake.requests)
+    assert len(list(m.messages)) >= 2
+    assert view["proposalId"] is None
+    assert view["entries"][-1]["turn"]["cards"][-1]["type"] == "handoff"
+    assert "dừng lượt xử lý" in view["entries"][-1]["turn"]["cards"][-1]["question"]
+
+
+def test_sse_stream_emits_ping_heartbeat_while_waiting_for_slow_step():
+    fake = FakeBackend(search_delay=0.18)
+    app = create_app(model=scripted(*hold_flow()), backend_url="http://be",
+                     transport=fake.transport, today=lambda: "2026-10-26",
+                     sse_heartbeat=0.04)
+    c = TestClient(app)
+    h = {"Cookie": COOKIE}
+    chat = c.post("/agent/chats", headers=h).json()["chatId"]
+    r = c.post(f"/agent/chats/{chat}/messages", json={"text": "Đặt vé"}, headers=h)
+    assert r.status_code == 200
+    assert ": ping\n\n" in r.text
+    ev = events(r)
+    assert ev[-1]["type"] == "turn"
+
+
+def test_global_max_concurrent_streams_returns_429_and_recovers_after_close():
+    fake = FakeBackend(
+        search_delay=0.3,
+        me_by_session={
+            "s1": {"id": 3, "fullName": "A", "email": "a@demo.local", "phone": "090", "role": "CUSTOMER", "status": "ACTIVE"},
+            "s2": {"id": 4, "fullName": "B", "email": "b@demo.local", "phone": "091", "role": "CUSTOMER", "status": "ACTIVE"},
+        },
+    )
+    app = create_app(model=scripted(*(hold_flow() * 2)), backend_url="http://be",
+                     transport=fake.transport, today=lambda: "2026-10-26",
+                     max_concurrent_streams=1)
+    c = TestClient(app)
+    h_a, h_b = {"Cookie": "JSESSIONID=s1"}, {"Cookie": "JSESSIONID=s2"}
+    chat_a = c.post("/agent/chats", headers=h_a).json()["chatId"]
+    chat_b = c.post("/agent/chats", headers=h_b).json()["chatId"]
+
+    res_a = []
+    t = threading.Thread(
+        target=lambda: res_a.append(c.post(f"/agent/chats/{chat_a}/messages", json={"text": "A"}, headers=h_a))
+    )
+    t.start()
+    time.sleep(0.08)
+
+    # User B (owner khác) chạm trần SSE toàn service -> 429 ngay lập tức.
+    t0 = time.monotonic()
+    busy_b = c.post(f"/agent/chats/{chat_b}/messages", json={"text": "B"}, headers=h_b)
+    assert busy_b.status_code == 429 and "nhiều yêu cầu" in busy_b.json()["detail"]
+    assert (time.monotonic() - t0) < 0.2
+
+    t.join()
+    assert res_a[0].status_code == 200
+    # Khi stream của A đã đóng, slot SSE được giải phóng và B gửi thành công.
+    ok_b = c.post(f"/agent/chats/{chat_b}/messages", json={"text": "B sau"}, headers=h_b)
+    assert ok_b.status_code == 200
 

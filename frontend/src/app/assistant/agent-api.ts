@@ -237,8 +237,11 @@ export async function* sseEvents(
       "\n\n",
     );
     rest = blocks.pop()!;
-    for (const block of blocks)
-      yield JSON.parse(block.replace(/^data: /, "")) as StreamEvent;
+    for (const block of blocks) {
+      const line = block.trim();
+      if (!line || line.startsWith(":")) continue;
+      yield JSON.parse(line.replace(/^data:\s*/, "")) as StreamEvent;
+    }
   }
 }
 

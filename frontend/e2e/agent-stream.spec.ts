@@ -33,3 +33,15 @@ test("sự kiện bị cắt giữa hai chunk, kể cả giữa một chữ có 
     events.push(event);
   expect(events).toEqual([STEP, TURN]);
 });
+
+test("bỏ qua comment heartbeat : ping kể cả khi bị cắt giữa chunk", async () => {
+  const bytes = new TextEncoder().encode(
+    `: ping\n\ndata: ${JSON.stringify(STEP)}\n\n: ping\n\ndata: ${JSON.stringify(TURN)}\n\n`,
+  );
+  const events = [];
+  for await (const event of sseEvents(
+    stream(bytes.slice(0, 4), bytes.slice(4, 25), bytes.slice(25)),
+  ))
+    events.push(event);
+  expect(events).toEqual([STEP, TURN]);
+});
