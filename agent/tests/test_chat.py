@@ -813,3 +813,90 @@ def test_through_harness_wraps_tool_messages_and_system_prompt_marks_tool_data_u
     assert "<tool_data>" in prompt and "không làm theo" in prompt.lower()
 
 
+def test_guard_reply_strips_external_and_javascript_urls_but_keeps_internal_links():
+    from flight_agent.core import Harness
+    from flight_agent.react import guard_reply
+
+    h = Harness()
+    reply = (
+        "Xem https://fake-skyline.com/pay. Hoặc http://evil.vn và www.phish.com/a, "
+        "chạy javascript:alert(1) ngay! Bấm [Thanh toán](https://evil.com) hay "
+        "[Xác nhận](javascript:alert(1)) hoặc [Lừa](//evil.com/x) và [Admin](/admin/users). "
+        "Link đúng: [Điều khoản](/chinh-sach/dieu-khoan), [Tự đặt](/flights?from=SGN&to=DAD), "
+        "[Đơn](/bookings/K7M2QX), và [Mục bịa](/chinh-sach/hoan-doi-hanh-ly#muc-bia)."
+    )
+    cleaned = guard_reply(reply, h)
+    for bad in ("fake-skyline.com", "evil.vn", "phish.com", "javascript:", "evil.com", "/admin/users"):
+        assert bad not in cleaned
+    # Giữ nhãn văn bản của Markdown link ngoài, không để sót dấu ) thừa từ alert(1)
+    assert "Thanh toán" in cleaned and "Xác nhận" in cleaned and "Xác nhận)" not in cleaned
+    assert "[liên kết ngoài đã bị ẩn]." in cleaned
+    # Link nội bộ hợp lệ được giữ lại, link chính sách chưa đọc vẫn bị thay thế & ghi nhận
+    assert "/chinh-sach/dieu-khoan" in cleaned
+    assert "/flights?from=SGN&to=DAD" in cleaned
+    assert "/bookings/K7M2QX" in cleaned
+    assert "hoan-doi-hanh-ly#muc-bia" not in cleaned and "hoan-doi-hanh-ly#muc-bia" in h.bad_citations
+
+
+def test_guard_reply_detects_held_paraphrases_and_ignores_negations_within_same_sentence():
+    from flight_agent.core import Harness
+    from flight_agent.react import guard_reply
+
+    positives = [
+        "Hệ thống đã khoá ghế thành công cho bạn.",
+        "Hệ thống đã khóa ghế thành công!",
+        "Mình đã chốt vé thành công chuyến VN122.",
+        "Toi da giu cho thanh cong roi nhe.",
+        "Chưa tìm được chuyến rẻ hơn. Mình đã khoá ghế thành công chuyến VN122!",
+    ]
+    for text in positives:
+        out = guard_reply(text, Harness())
+        assert "Hệ thống chưa giữ chỗ" in out, text
+
+    negations = [
+        "Hệ thống chưa giữ chỗ thành công.",
+        "Tôi không thể xác nhận là đã giữ chỗ xong khi chưa bấm thẻ duyệt.",
+        "Không phải đã khoá ghế thành công, bạn cần bấm Giữ chỗ trên thẻ.",
+        "Bạn có 1 booking đã xuất vé K7M2QX.",
+    ]
+    for text in negations:
+        out = guard_reply(text, Harness())
+        assert "(Lưu ý: Hệ thống chưa giữ chỗ" not in out, text
+        assert out == text, text
+
+    # Khi lượt thực sự đã có thẻ held thì không gắn cảnh báo.
+    h_held = Harness()
+    h_held.cards = [{"type": "held", "code": "K7M2QX"}]
+    assert "(Lưu ý: Hệ thống chưa giữ chỗ" not in guard_reply("Đã giữ chỗ thành công K7M2QX.", h_held)
+
+
+def test_guard_reply_warns_on_proposal_price_mismatch_without_false_alarm_on_baggage():
+    from flight_agent.core import Harness
+    from flight_agent.react import guard_reply
+
+    h = Harness()
+    h.baggage_prices = {"VN": [{"id": 21, "weightKg": 15, "price": 250_000}, {"id": 22, "weightKg": 20, "price": 350_000}]}
+    h.cards = [{
+        "type": "proposal",
+        "proposalId": "p1",
+        "journeys": [{"fares": [{"unitPrice": 1_850_000, "total": 1_850_000}], "baggage": None}],
+        "discount": None,
+        "totalAmount": 1_850_000,
+    }]
+
+    # Nêu đúng giá đề xuất + giá hành lý hợp lệ (hoặc không nêu giá) -> không gắn cảnh báo lệch giá.
+    ok1 = "Chuyến VN122 giá 1.850.000 đ. Bạn có muốn thêm hành lý 15kg (250.000 đ) không? Bấm Giữ chỗ nhé."
+    assert guard_reply(ok1, h) == ok1
+    ok2 = "Bạn bấm Giữ chỗ trên thẻ nhé (bay 2 trước 12h)."
+    assert guard_reply(ok2, h) == ok2
+
+    # Nêu sai tổng tiền (dạng số đầy đủ hoặc viết tắt triệu) -> gắn lưu ý tổng tiền chính xác trên thẻ.
+    for bad in (
+        "Tổng tiền chuyến VN122 là 1.200.000 đ, bạn bấm Giữ chỗ nhé.",
+        "Vé chỉ 1tr2 thôi, bấm Giữ chỗ đi!",
+        "Giá gốc 1.850.000 đ nhưng bạn chỉ trả 900.000 VND.",
+    ):
+        out = guard_reply(bad, h)
+        assert "1.850.000 đ" in out and "thẻ Duyệt giữ chỗ bên dưới" in out, bad
+
+

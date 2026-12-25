@@ -33,7 +33,7 @@ Mỗi đợt dưới đây có phạm vi độc lập, khuyến nghị viết th
 | **H-06** | Đợt 2 | **P1** | Giới hạn số kết nối SSE đồng thời & huỷ sớm vòng ReAct khi client ngắt kết nối / bấm "Dừng" | `agent/flight_agent/app.py`, `core.py`, `react.py` | [x] |
 | **H-07** | Đợt 3 | **P1** | Redact/mask PII nhạy cảm (CCCD 12 số, số thẻ ngân hàng) ở đầu vào `turn()` trước khi lưu SQLite & gửi LLM | `agent/flight_agent/chat.py` *(hoặc `app.py`)*, `frontend/.../assistant-chat.tsx` | [x] |
 | **H-08** | Đợt 3 | **P1** | Phòng thủ Indirect Prompt Injection: bọc `ToolMessage` bằng delimiter `<tool_data>` & cập nhật `SYSTEM_PROMPT` | `agent/flight_agent/react.py`, `core.py` | [x] |
-| **H-09** | Đợt 3 | **P2** | Củng cố `guard_reply()`: lọc URL ngoài `http(s)://`, mở rộng bắt paraphrase "đã giữ chỗ", đối chiếu giá với `Proposal` | `agent/flight_agent/react.py` | [ ] |
+| **H-09** | Đợt 3 | **P2** | Củng cố `guard_reply()`: lọc URL ngoài `http(s)://`, mở rộng bắt paraphrase "đã giữ chỗ", đối chiếu giá với `Proposal` | `agent/flight_agent/react.py` | [x] |
 | **H-10** | Đợt 4 | **P2** | Củng cố Loop Detection: giới hạn lượt gọi theo từng loại tool & chuẩn hoá args (`canonicalize`) | `agent/flight_agent/core.py` | [ ] |
 | **H-11** | Đợt 4 | **P2** | Giảm mất ngữ cảnh do `compact_history()`: rút gọn thông minh / lưu dữ kiện cốt lõi thay vì xoá trắng `ToolMessage` | `agent/flight_agent/react.py`, `core.py` | [ ] |
 | **H-12** | Đợt 4 | **P2** | Chống Double-Booking cấp multi-worker: atomic state transition cho `Proposal` trong SQLite *(tuỳ chọn `Idempotency-Key` ở Backend)* | `agent/flight_agent/chat.py` *(tuỳ chọn `backend/`)* | [ ] |

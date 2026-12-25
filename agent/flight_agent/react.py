@@ -12,15 +12,29 @@ from langchain.agents import create_agent
 from langchain.agents.middleware import wrap_model_call, wrap_tool_call
 from langchain_core.messages import HumanMessage, ToolMessage
 
-from flight_agent.core import Harness
+from flight_agent.core import Harness, _money
 from flight_agent.policies import DOCS, index, load_sections
 
 # Câu cố định khi không có dữ liệu, dùng chung cho prompt và eval (abstention, Buổi 6).
 NO_INFO = "SkyLine không có thông tin về"
-CLAIMS_HELD = ("đã giữ chỗ chuyến", "đã giữ chỗ cho", "đã giữ chỗ thành công", "đã giữ chỗ xong")
 CITATION_RE = re.compile(r"/chinh-sach/([a-z0-9-]+(?:#[a-z0-9-]+)?)")
 COMPACT_THRESHOLD = 300
 _TOOL_DATA_TAG_RE = re.compile(r"<\s*/?\s*tool_data\b", re.IGNORECASE)
+INTERNAL_URL_RE = re.compile(
+    r"^/(?:chinh-sach(?:/[A-Za-z0-9_-]+)*(?:#[A-Za-z0-9_-]+)?|flights(?:\?[A-Za-z0-9_=&-]+)?|bookings(?:/[A-Za-z0-9_-]+)*)$"
+)
+# Dùng [^()\s] để không nuốt nhầm dấu ")" của liên kết kiểu [Xác nhận](javascript:alert(1)).
+MARKDOWN_LINK_RE = re.compile(r"\[([^\]]+)\]\(\s*([^()\s]+(?:\([^()]*\)[^()\s]*)*)\s*\)")
+EXTERNAL_URL_RE = re.compile(r"(?i)(?:https?://|www\.|javascript:|data:)[^\s<>]+")
+EXTERNAL_URL_PLACEHOLDER = "[liên kết ngoài đã bị ẩn]"
+CLAIMS_HELD_RE = re.compile(r"\bda\s+(?:giu|khoa|chot|dat)\s+(?:cho|ghe|ve)\s+(?:thanh\s+cong|xong|cho|chuyen|roi)\b")
+NEGATION_BEFORE_RE = re.compile(r"(?:\bchua\b|\bkhong(?:\s+(?:the|phai|duoc|he|tu|co\s+the))?\b)[^.!?\n]{0,40}$")
+CURRENCY_AMOUNT_RE = re.compile(
+    r"(?i)(?<![a-zA-ZÀ-ỹ\d])(\d{1,3}(?:[.,]\d{3})+|\d+)\s*(?:đồng|đ|₫|vnđ|vnd)(?![a-zA-Z0-9À-ỹ])"
+)
+MILLION_AMOUNT_RE = re.compile(
+    r"(?i)(?<![a-zA-ZÀ-ỹ\d])(\d+)(?:[.,](\d{1,3}))?\s*(?:triệu|tr)(?![a-zA-ZÀ-ỹ\u0300-\u036f])(\d{1,3})?(?!\d)"
+)
 
 
 def wrap_tool_data(result: dict) -> str:
@@ -95,11 +109,75 @@ def compact_history(history: list) -> list:
     return out
 
 
+def strip_external_urls(text: str) -> str:
+    """Bóc liên kết Markdown ngoài allowlist nội bộ và ẩn mọi URL ngoài / scheme nguy hiểm."""
+    def _replace_md(m: re.Match) -> str:
+        label, url = m.group(1), m.group(2).strip()
+        if INTERNAL_URL_RE.fullmatch(url):
+            return url if label.strip() == url else f"{label} ({url})"
+        return label
+
+    def _replace_raw(m: re.Match) -> str:
+        url = m.group(0)
+        tail = ""
+        while url and (url[-1] in ".,;!?" or (url[-1] == ")" and url.count(")") > url.count("("))):
+            tail = url[-1] + tail
+            url = url[:-1]
+        return f"{EXTERNAL_URL_PLACEHOLDER}{tail}"
+
+    return EXTERNAL_URL_RE.sub(_replace_raw, MARKDOWN_LINK_RE.sub(_replace_md, text))
+
+
+def _fold_vi(text: str) -> str:
+    """Gập dấu tiếng Việt (NFKD bỏ dấu + đ→d) và chuyển chữ thường để so khớp biến thể."""
+    nfkd = unicodedata.normalize("NFKD", text.replace("đ", "d").replace("Đ", "D"))
+    return "".join(ch for ch in nfkd if not unicodedata.combining(ch)).lower()
+
+
+def claims_held(text: str) -> bool:
+    """Phát hiện tuyên bố đã giữ/khoá/chốt chỗ hoặc vé, bỏ qua câu phủ định trong cùng câu."""
+    folded = _fold_vi(text)
+    for m in CLAIMS_HELD_RE.finditer(folded):
+        before = folded[max(0, m.start() - 50):m.start()]
+        if not NEGATION_BEFORE_RE.search(before):
+            return True
+    return False
+
+
+def extract_vnd_amounts(text: str) -> list[int]:
+    """Trích các số tiền VND tường minh (đ/₫/đồng/VND) và dạng viết tắt triệu/tr."""
+    amounts = [int(re.sub(r"[.,]", "", m.group(1))) for m in CURRENCY_AMOUNT_RE.finditer(text)]
+    for m in MILLION_AMOUNT_RE.finditer(text):
+        whole = int(m.group(1)) * 1_000_000
+        frac = m.group(2) or m.group(3)
+        sub = int(frac.ljust(3, "0")) * 1_000 if frac else 0
+        amounts.append(whole + sub)
+    return amounts
+
+
+def _known_proposal_amounts(proposal_card: dict, harness: Harness) -> set[int]:
+    """Tập các số tiền hợp lệ trên thẻ Proposal và bảng giá hành lý hãng để tránh báo nhầm."""
+    known = {int(proposal_card["totalAmount"])}
+    for j in proposal_card.get("journeys") or []:
+        for f in j.get("fares") or []:
+            known.add(int(f["unitPrice"]))
+            known.add(int(f["total"]))
+        if j.get("baggage"):
+            known.add(int(j["baggage"]["total"]))
+    if proposal_card.get("discount"):
+        known.add(int(proposal_card["discount"]["amount"]))
+    for options in harness.baggage_prices.values():
+        for opt in options:
+            known.add(int(opt["price"]))
+    return known
+
+
 def guard_reply(reply: str, harness: Harness) -> str:
-    """Hậu kiểm câu trả lời ở runtime: làm sạch Markdown, sửa link chính sách chưa đọc và chặn báo giữ chỗ láo."""
+    """Hậu kiểm câu trả lời ở runtime: làm sạch Markdown/URL ngoài, sửa trích dẫn, chặn báo giữ chỗ láo và lệch giá."""
     text = re.sub(r"\*\*(.+?)\*\*", r"\1", reply)
     text = re.sub(r"`([^`]+)`", r"\1", text)
     text = re.sub(r"(?m)^#{1,6}\s+", "", text)
+    text = strip_external_urls(text)
     read = {k for t in harness.trace if t["tool"] == "read_policy" and t["status"] == "ok"
             for k in (t["args"].get("sections") or [])}
 
@@ -112,9 +190,17 @@ def guard_reply(reply: str, harness: Harness) -> str:
         return m.group(0)
 
     text = CITATION_RE.sub(_fix_cite, text)
-    norm = unicodedata.normalize("NFC", text).lower()
-    if any(c in norm for c in CLAIMS_HELD) and not any(c.get("type") == "held" for c in harness.cards):
+    if claims_held(text) and not any(c.get("type") == "held" for c in harness.cards):
         text += " (Lưu ý: Hệ thống chưa giữ chỗ. Bạn cần bấm Giữ chỗ trên thẻ đề xuất để xác nhận.)"
+    proposals = [c for c in harness.cards if c.get("type") == "proposal"]
+    if proposals:
+        prop = proposals[-1]
+        known = _known_proposal_amounts(prop, harness)
+        if any(amount not in known for amount in extract_vnd_amounts(text)):
+            text += (
+                f" (Lưu ý: Chi tiết và tổng tiền chính xác là {_money(prop['totalAmount'])} "
+                "trên thẻ Duyệt giữ chỗ bên dưới.)"
+            )
     return text
 
 
