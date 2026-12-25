@@ -29,7 +29,8 @@ TITLE_MAX = 60                      # độ dài tối đa của tiêu đề cha
 HOURLY_TOKEN_LIMIT = 150_000        # trần token mỗi giờ cho mỗi chủ sở hữu
 DAILY_TOKEN_LIMIT = 500_000         # trần token mỗi ngày cho mỗi chủ sở hữu
 TOKEN_USAGE_RETENTION_SECONDS = 2 * 86_400.0  # giữ lịch sử token 2 ngày để tính cửa sổ 24h
-CARD_CANDIDATE_RE = re.compile(r"(?<!\d)(?:\d[ -]?){12,18}\d(?!\d)")
+DIGIT_RUN_RE = re.compile(r"(?<!\d)\d+(?:[ .\t\u00a0-]+\d+)*(?!\d)")
+_DIGIT_GROUP_RE = re.compile(r"\d+")
 CCCD_RE = re.compile(r"(?<!\d)0\d{11}(?!\d)")
 PII_WARNING = (
     "(Lưu ý bảo mật: Hệ thống đã tự động ẩn thông tin nhạy cảm như số CCCD hoặc số thẻ ngân hàng. "
@@ -56,21 +57,47 @@ def redact_pii(text: str) -> tuple[str, list[str]]:
     """Ẩn số thẻ thanh toán hợp lệ Luhn (13–19 số) và CCCD 12 số trước khi lưu hoặc gửi LLM."""
     kinds: list[str] = []
 
-    def _mask_card(m: re.Match) -> str:
-        digits = re.sub(r"\D", "", m.group(0))
-        # Theo ISO/IEC 7812, số thẻ thanh toán không bắt đầu bằng 0 (tránh che nhầm SĐT + năm hoặc 0000...).
-        if 13 <= len(digits) <= 19 and digits[0] != "0" and luhn_valid(digits):
-            if "card" not in kinds:
-                kinds.append("card")
-            return "[ĐÃ ẨN SỐ THẺ]"
-        return m.group(0)
+    def _mask_card_run(m: re.Match) -> str:
+        run = m.group(0)
+        groups = list(_DIGIT_GROUP_RE.finditer(run))
+        parts: list[str] = []
+        pos = 0
+        i = 0
+        while i < len(groups):
+            first = groups[i].group(0)
+            # Theo ISO/IEC 7812, số thẻ thanh toán không bắt đầu bằng 0 (tránh che nhầm SĐT + năm hoặc 0000...).
+            if first[0] == "0":
+                i += 1
+                continue
+            digits = ""
+            best_j: int | None = None
+            # Quét theo biên nhóm chữ số để không bị hạn thẻ (08/29), CVV (123) hay số vé theo sau làm trượt Luhn.
+            for j in range(i, len(groups)):
+                digits += groups[j].group(0)
+                if len(digits) > 19:
+                    break
+                if len(digits) >= 13 and luhn_valid(digits):
+                    best_j = j
+            if best_j is not None:
+                parts.append(run[pos:groups[i].start()])
+                parts.append("[ĐÃ ẨN SỐ THẺ]")
+                pos = groups[best_j].end()
+                if "card" not in kinds:
+                    kinds.append("card")
+                i = best_j + 1
+            else:
+                i += 1
+        if not parts:
+            return run
+        parts.append(run[pos:])
+        return "".join(parts)
 
     def _mask_cccd(m: re.Match) -> str:
         if "cccd" not in kinds:
             kinds.append("cccd")
         return "[ĐÃ ẨN CCCD]"
 
-    cleaned = CARD_CANDIDATE_RE.sub(_mask_card, text)
+    cleaned = DIGIT_RUN_RE.sub(_mask_card_run, text)
     cleaned = CCCD_RE.sub(_mask_cccd, cleaned)
     return cleaned, kinds
 

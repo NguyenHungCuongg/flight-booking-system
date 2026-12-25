@@ -23,12 +23,17 @@ _TOOL_DATA_TAG_RE = re.compile(r"<\s*/?\s*tool_data\b", re.IGNORECASE)
 INTERNAL_URL_RE = re.compile(
     r"^/(?:chinh-sach(?:/[A-Za-z0-9_-]+)*(?:#[A-Za-z0-9_-]+)?|flights(?:\?[A-Za-z0-9_=&-]+)?|bookings(?:/[A-Za-z0-9_-]+)*)$"
 )
-# Dùng [^()\s] để không nuốt nhầm dấu ")" của liên kết kiểu [Xác nhận](javascript:alert(1)).
-MARKDOWN_LINK_RE = re.compile(r"\[([^\]]+)\]\(\s*([^()\s]+(?:\([^()]*\)[^()\s]*)*)\s*\)")
-EXTERNAL_URL_RE = re.compile(r"(?i)(?:https?://|www\.|javascript:|data:)[^\s<>]+")
+EXTERNAL_URL_RE = re.compile(
+    r"(?i)(?<![A-Za-z0-9_])(?:https?://|www\.|javascript:|data:|vbscript:|ftp://)[^\s<>]+"
+    r"|(?<![A-Za-z0-9_/:])//[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+(?:[:/][^\s<>]*)?"
+)
 EXTERNAL_URL_PLACEHOLDER = "[liên kết ngoài đã bị ẩn]"
-CLAIMS_HELD_RE = re.compile(r"\bda\s+(?:giu|khoa|chot|dat)\s+(?:cho|ghe|ve)\s+(?:thanh\s+cong|xong|cho|chuyen|roi)\b")
-NEGATION_BEFORE_RE = re.compile(r"(?:\bchua\b|\bkhong(?:\s+(?:the|phai|duoc|he|tu|co\s+the))?\b)[^.!?\n]{0,40}$")
+CLAIMS_HELD_RE = re.compile(
+    r"\bda\s+(?:(?:giu|khoa)\s+(?:cho|ghe|ve)|(?:chot|dat)\s+(?:cho|ghe|ve)\s+(?:thanh\s+cong|xong|cho|chuyen|roi))\b"
+)
+CLAUSE_SPLIT_RE = re.compile(r"[.!?\n,;:]+|\b(?:nhung|nen|vi|ma)\b")
+NEGATION_RE = re.compile(r"\b(?:chua|khong)\b")
+CUSTOMER_SUBJECT_RE = re.compile(r"\b(?:ban|quy\s+khach)\s+$")
 CURRENCY_AMOUNT_RE = re.compile(
     r"(?i)(?<![a-zA-ZÀ-ỹ\d])(\d{1,3}(?:[.,]\d{3})+|\d+)\s*(?:đồng|đ|₫|vnđ|vnd)(?![a-zA-Z0-9À-ỹ])"
 )
@@ -109,14 +114,63 @@ def compact_history(history: list) -> list:
     return out
 
 
+def _strip_markdown_links(text: str) -> str:
+    """Bóc liên kết Markdown `[nhãn](url "title")` có hỗ trợ ngoặc đơn lồng nhiều cấp."""
+    out: list[str] = []
+    i = 0
+    n = len(text)
+    while i < n:
+        open_b = text.find("[", i)
+        if open_b == -1:
+            out.append(text[i:])
+            break
+        close_b = text.find("]", open_b + 1)
+        if close_b == -1 or close_b + 1 >= n or text[close_b + 1] != "(":
+            out.append(text[i:open_b + 1])
+            i = open_b + 1
+            continue
+        p = close_b + 2
+        while p < n and text[p].isspace():
+            p += 1
+        url_start = p
+        depth = 0
+        while p < n:
+            ch = text[p]
+            if ch == "(":
+                depth += 1
+            elif ch == ")":
+                if depth == 0:
+                    break
+                depth -= 1
+            elif ch.isspace() and depth == 0:
+                break
+            p += 1
+        url = text[url_start:p].strip()
+        while p < n and text[p].isspace():
+            p += 1
+        if p < n and text[p] in ('"', "'"):
+            quote = text[p]
+            end_q = text.find(quote, p + 1)
+            if end_q != -1:
+                p = end_q + 1
+                while p < n and text[p].isspace():
+                    p += 1
+        if url and depth == 0 and p < n and text[p] == ")":
+            label = text[open_b + 1:close_b]
+            out.append(text[i:open_b])
+            if INTERNAL_URL_RE.fullmatch(url):
+                out.append(url if label.strip() == url else f"{label} ({url})")
+            else:
+                out.append(label)
+            i = p + 1
+        else:
+            out.append(text[i:open_b + 1])
+            i = open_b + 1
+    return "".join(out)
+
+
 def strip_external_urls(text: str) -> str:
     """Bóc liên kết Markdown ngoài allowlist nội bộ và ẩn mọi URL ngoài / scheme nguy hiểm."""
-    def _replace_md(m: re.Match) -> str:
-        label, url = m.group(1), m.group(2).strip()
-        if INTERNAL_URL_RE.fullmatch(url):
-            return url if label.strip() == url else f"{label} ({url})"
-        return label
-
     def _replace_raw(m: re.Match) -> str:
         url = m.group(0)
         tail = ""
@@ -125,7 +179,7 @@ def strip_external_urls(text: str) -> str:
             url = url[:-1]
         return f"{EXTERNAL_URL_PLACEHOLDER}{tail}"
 
-    return EXTERNAL_URL_RE.sub(_replace_raw, MARKDOWN_LINK_RE.sub(_replace_md, text))
+    return EXTERNAL_URL_RE.sub(_replace_raw, _strip_markdown_links(text))
 
 
 def _fold_vi(text: str) -> str:
@@ -135,12 +189,14 @@ def _fold_vi(text: str) -> str:
 
 
 def claims_held(text: str) -> bool:
-    """Phát hiện tuyên bố đã giữ/khoá/chốt chỗ hoặc vé, bỏ qua câu phủ định trong cùng câu."""
+    """Phát hiện tuyên bố đã giữ/khoá/chốt chỗ hoặc vé, bỏ qua phủ định và chủ ngữ khách trong cùng mệnh đề."""
     folded = _fold_vi(text)
     for m in CLAIMS_HELD_RE.finditer(folded):
-        before = folded[max(0, m.start() - 50):m.start()]
-        if not NEGATION_BEFORE_RE.search(before):
-            return True
+        before = folded[max(0, m.start() - 80):m.start()]
+        clause = CLAUSE_SPLIT_RE.split(before)[-1]
+        if NEGATION_RE.search(clause) or CUSTOMER_SUBJECT_RE.search(clause):
+            continue
+        return True
     return False
 
 

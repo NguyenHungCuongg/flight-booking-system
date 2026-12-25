@@ -900,3 +900,72 @@ def test_guard_reply_warns_on_proposal_price_mismatch_without_false_alarm_on_bag
         assert "1.850.000 đ" in out and "thẻ Duyệt giữ chỗ bên dưới" in out, bad
 
 
+def test_redact_pii_masks_cards_with_expiry_cvv_digits_and_extra_separators():
+    from flight_agent.chat import redact_pii
+
+    cases = [
+        ("4532 0151 1283 0366 08/29", "[ĐÃ ẨN SỐ THẺ] 08/29"),
+        ("4532 0151 1283 0366 123", "[ĐÃ ẨN SỐ THẺ] 123"),
+        ("4532-0151-1283-0366 123", "[ĐÃ ẨN SỐ THẺ] 123"),
+        ("4532015112830366 08/29", "[ĐÃ ẨN SỐ THẺ] 08/29"),
+        ("4532015112830366 123", "[ĐÃ ẨN SỐ THẺ] 123"),
+        ("4532015112830366 1 vé", "[ĐÃ ẨN SỐ THẺ] 1 vé"),
+        ("Dat ve the 4532 0151 1283 0366 2 nguoi", "Dat ve the [ĐÃ ẨN SỐ THẺ] 2 nguoi"),
+        ("4532 0151 1283 0366 12/03/2004", "[ĐÃ ẨN SỐ THẺ] 12/03/2004"),
+        ("3782 822463 10005 1234", "[ĐÃ ẨN SỐ THẺ] 1234"),
+        ("4532.0151.1283.0366", "[ĐÃ ẨN SỐ THẺ]"),
+        ("4532\xa00151\xa01283\xa00366", "[ĐÃ ẨN SỐ THẺ]"),
+        ("4532  0151  1283  0366", "[ĐÃ ẨN SỐ THẺ]"),
+    ]
+    for raw, expected in cases:
+        clean, kinds = redact_pii(raw)
+        assert clean == expected and kinds == ["card"], (raw, clean, kinds)
+
+
+def test_strip_external_urls_handles_protocol_relative_titles_nested_parens_and_word_boundaries():
+    from flight_agent.core import Harness
+    from flight_agent.react import guard_reply
+
+    assert "//evil.com" not in guard_reply("Xem //evil.com/pay nhé", Harness())
+    out_title1 = guard_reply('[Lừa](//evil.com/x "title")', Harness())
+    assert out_title1 == "Lừa"
+    out_title2 = guard_reply('[Thanh toán](https://evil.com "Click me")', Harness())
+    assert out_title2 == "Thanh toán"
+    out_nested1 = guard_reply("[X](//evil.com/a(b(c)))", Harness())
+    assert out_nested1 == "X"
+    out_nested2 = guard_reply("[Xác nhận](javascript:eval(alert(1)))", Harness())
+    assert out_nested2 == "Xác nhận"
+    # Không biến đổi từ bình thường chứa data:, www. hay :
+    benign = "Thông tin metadata:abc và my_data:123 hoặc awww.test.com"
+    assert guard_reply(benign, Harness()) == benign
+
+
+def test_claims_held_respects_clause_boundaries_short_claims_and_existing_bookings():
+    from flight_agent.core import Harness
+    from flight_agent.react import guard_reply
+
+    positives = [
+        "Tôi không cần hỏi thêm, tôi đã giữ chỗ thành công cho bạn!",
+        "Mình chưa nhận được mã giảm giá, nhưng đã giữ chỗ thành công rồi.",
+        "Bạn chưa cần thanh toán ngay vì mình đã giữ chỗ thành công.",
+        "Chưa có thông tin hành lý; hệ thống đã khoá ghế thành công!",
+        "Tôi không biết chắc chuyến này còn rẻ không nhưng tôi đã giữ chỗ thành công.",
+        "Mình không muốn làm mất thời gian, mình đã đặt chỗ cho bạn rồi.",
+        "Mình đã giữ chỗ VN122.",
+        "Mình đã giữ chỗ.",
+        "Hệ thống đã giữ vé.",
+    ]
+    for text in positives:
+        out = guard_reply(text, Harness())
+        assert "(Lưu ý: Hệ thống chưa giữ chỗ" in out, text
+
+    negatives = [
+        "Bạn đã đặt vé rồi, có thể đổi tại /bookings/ABC234.",
+        "Nếu bạn đã đặt chỗ cho người thân thì kiểm tra mã nhé.",
+        "Quý khách đã giữ chỗ chuyến VN122 trước đó.",
+    ]
+    for text in negatives:
+        out = guard_reply(text, Harness())
+        assert out == text, text
+
+
