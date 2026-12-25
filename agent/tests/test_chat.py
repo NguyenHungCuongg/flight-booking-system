@@ -598,3 +598,13 @@ def test_approve_aborts_before_hold_when_requote_fails():
             approve(chat, scripted(), pid, fake.backend(), TODAY)
 
 
+def test_sqlite_enables_busy_timeout_and_wal_for_file_db(tmp_path):
+    file_store = Chats(tmp_path / "wal.sqlite3")
+    assert file_store._conn.execute("PRAGMA busy_timeout").fetchone()[0] == 5000
+    assert file_store._conn.execute("PRAGMA journal_mode").fetchone()[0].lower() == "wal"
+
+    mem_store = Chats(":memory:")
+    assert mem_store._conn.execute("PRAGMA busy_timeout").fetchone()[0] == 5000
+    assert mem_store._conn.execute("PRAGMA journal_mode").fetchone()[0].lower() == "memory"
+
+

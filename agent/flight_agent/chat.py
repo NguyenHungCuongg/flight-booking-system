@@ -63,6 +63,10 @@ class Chats:
         self._max_chats_per_owner = max_chats_per_owner
         self._db_lock = threading.RLock()
         self._conn = sqlite3.connect(str(db_path), check_same_thread=False)
+        # Thiết lập ngoài transaction vì SQLite không cho đổi journal_mode trong transaction.
+        self._conn.execute("PRAGMA busy_timeout = 5000")
+        if str(db_path) != ":memory:":
+            self._conn.execute("PRAGMA journal_mode = WAL")
         with self._db_lock, self._conn:
             cols = {r[1] for r in self._conn.execute("PRAGMA table_info(chats)").fetchall()}
             # Bảng v2 cũ gắn chat theo cột `session` (JSESSIONID tạm): không thể quy về user_id an toàn nên tạo lại sạch.

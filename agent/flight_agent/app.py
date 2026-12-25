@@ -23,6 +23,7 @@ from flight_agent.model import make_model
 
 log = logging.getLogger(__name__)
 VN = timezone(timedelta(hours=7))   # Việt Nam không có giờ mùa hè; không dùng zoneinfo vì Windows thiếu tzdata
+BUSY_DETAIL = "Trợ lý đang xử lý yêu cầu trước đó của bạn. Vui lòng chờ ít giây rồi thử lại."
 
 
 def vn_today(now: datetime | None = None) -> str:
@@ -45,7 +46,21 @@ def create_app(model=None, backend_url: str | None = None, transport: httpx.Base
     rate_buckets: dict[str, deque[float]] = {}
     chat_rate_buckets: dict[str, deque[float]] = {}
     rate_lock = threading.Lock()
+    active_owners: set[str] = set()
+    active_lock = threading.Lock()
     app = FastAPI(title="SkyLine agent")
+
+    def acquire_owner(owner: str) -> None:
+        """Chiếm slot chạy cho `owner`; ném 409 nếu đang có lượt gửi tin hoặc duyệt đề xuất khác."""
+        with active_lock:
+            if owner in active_owners:
+                raise HTTPException(409, BUSY_DETAIL)
+            active_owners.add(owner)
+
+    def release_owner(owner: str) -> None:
+        """Nhả slot chạy của `owner`."""
+        with active_lock:
+            active_owners.discard(owner)
 
     def _check_bucket(buckets: dict[str, deque[float]], owner: str, limit: int, detail: str) -> None:
         """Giới hạn tần suất theo `owner` trên từng bucket riêng trong cửa sổ trượt `rate_window`."""
@@ -130,31 +145,38 @@ def create_app(model=None, backend_url: str | None = None, transport: httpx.Base
     def send(chat_id: str, message: Message, request: Request):
         owner = require_owner(request)
         chat = chat_of(request, chat_id, owner)     # 404 trả JSON trước khi stream
-        check_rate_limit(owner)
-        back, day, events = backend(request), today(), queue.Queue()
+        acquire_owner(owner)
+        try:
+            check_rate_limit(owner)
+            back, day, events = backend(request), today(), queue.Queue()
 
-        # Lượt chạy trong luồng riêng: RLock phải nhả trên đúng luồng đã lấy nó, còn generator bên dưới
-        # bị Starlette gọi trên nhiều luồng khác nhau. Khách đóng trang thì lượt vẫn chạy hết và ghi vào shown.
-        def run():
-            try:
-                with chat.lock:
-                    if chat.deleted:
-                        return
-                    chat.shown.append({"from": "user", "text": message.text})
-                    chats.save(chat)
-                    out = turn(chat, model, message.text, back, day,
-                               on_step=lambda t: events.put({"type": "step", **t}), store=chats)
-                    if chat.deleted:
-                        return
-                    chat.shown.append({"from": "agent", "turn": out})
-                    chats.save(chat)
-                events.put({"type": "turn", "turn": out})
-            except Exception:
-                log.exception("Lượt chat hỏng")     # stream đóng không có "turn", trang báo lỗi
-            finally:
-                events.put(None)
+            # Lượt chạy trong luồng riêng: RLock phải nhả trên đúng luồng đã lấy nó, còn generator bên dưới
+            # bị Starlette gọi trên nhiều luồng khác nhau. Khách đóng trang thì lượt vẫn chạy hết và ghi vào shown.
+            def run():
+                try:
+                    with chat.lock:
+                        if chat.deleted:
+                            return
+                        chat.shown.append({"from": "user", "text": message.text})
+                        chats.save(chat)
+                        out = turn(chat, model, message.text, back, day,
+                                   on_step=lambda t: events.put({"type": "step", **t}), store=chats)
+                        if chat.deleted:
+                            return
+                        chat.shown.append({"from": "agent", "turn": out})
+                        chats.save(chat)
+                    events.put({"type": "turn", "turn": out})
+                except Exception:
+                    log.exception("Lượt chat hỏng")     # stream đóng không có "turn", trang báo lỗi
+                finally:
+                    # Nhả slot trước EOF để khách vừa nhận xong luồng không bị 409 khi gửi lượt kế tiếp.
+                    release_owner(owner)
+                    events.put(None)
 
-        threading.Thread(target=run, daemon=True).start()
+            threading.Thread(target=run, daemon=True).start()
+        except BaseException:
+            release_owner(owner)
+            raise
 
         def stream():
             while (event := events.get()) is not None:
@@ -177,16 +199,21 @@ def create_app(model=None, backend_url: str | None = None, transport: httpx.Base
 
     @app.post("/agent/chats/{chat_id}/proposals/{proposal_id}/approve")
     def approve_proposal(chat_id: str, proposal_id: str, request: Request):
-        chat = chat_of(request, chat_id)
-        with chat.lock:
-            if chat.deleted:
-                raise HTTPException(404, "Không tìm thấy cuộc trò chuyện.")
-            try:
-                out = approve(chat, model, proposal_id, backend(request), today(), store=chats)
-            except LookupError:
-                raise HTTPException(404, "Thẻ này đã hết hiệu lực.")
-            chat.shown.append({"from": "agent", "turn": out})
-            chats.save(chat)
-            return out
+        owner = require_owner(request)
+        chat = chat_of(request, chat_id, owner)
+        acquire_owner(owner)
+        try:
+            with chat.lock:
+                if chat.deleted:
+                    raise HTTPException(404, "Không tìm thấy cuộc trò chuyện.")
+                try:
+                    out = approve(chat, model, proposal_id, backend(request), today(), store=chats)
+                except LookupError:
+                    raise HTTPException(404, "Thẻ này đã hết hiệu lực.")
+                chat.shown.append({"from": "agent", "turn": out})
+                chats.save(chat)
+                return out
+        finally:
+            release_owner(owner)
 
     return app

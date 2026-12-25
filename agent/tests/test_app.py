@@ -363,3 +363,89 @@ def test_approve_endpoint_stops_on_price_change_without_creating_booking():
     assert c.get(f"/agent/chats/{chat}", headers=h).json()["proposalId"] is None
     assert c.post(f"/agent/chats/{chat}/proposals/{pid}/approve", headers=h).status_code == 404
 
+
+def test_concurrent_messages_from_same_owner_return_409_immediately_while_other_owner_runs():
+    fake = FakeBackend(
+        search_delay=0.35,
+        me_by_session={
+            "s1": {"id": 3, "fullName": "A", "email": "a@demo.local", "phone": "090", "role": "CUSTOMER", "status": "ACTIVE"},
+            "s2": {"id": 4, "fullName": "B", "email": "b@demo.local", "phone": "091", "role": "CUSTOMER", "status": "ACTIVE"},
+        },
+    )
+    # Hai lượt chạy song song dùng chung một model kịch bản, nên thứ tự câu trả lời bám theo thời gian:
+    # A: set_constraints, search_flights (backend chậm 0,35s) ... B chen vào giữa: "Chào B" ... A: "Xong A".
+    c = client(fake, call("set_constraints", **ROUTE), call("search_flights"),
+               AIMessage(content="Chào B"), AIMessage(content="Xong A"))
+    h_a, h_b = {"Cookie": "JSESSIONID=s1"}, {"Cookie": "JSESSIONID=s2"}
+    chat_a1 = c.post("/agent/chats", headers=h_a).json()["chatId"]
+    chat_a2 = c.post("/agent/chats", headers=h_a).json()["chatId"]
+    chat_b = c.post("/agent/chats", headers=h_b).json()["chatId"]
+
+    first_res = []
+    t = threading.Thread(
+        target=lambda: first_res.append(c.post(f"/agent/chats/{chat_a1}/messages", json={"text": "Đặt vé"}, headers=h_a))
+    )
+    t.start()
+    time.sleep(0.08)
+
+    # Cùng owner trên cùng chat_id và khác chat_id đều nhận 409 ngay lập tức (không chờ request 1 xong).
+    t0 = time.monotonic()
+    r_same = c.post(f"/agent/chats/{chat_a1}/messages", json={"text": "Gửi đè"}, headers=h_a)
+    r_other_chat = c.post(f"/agent/chats/{chat_a2}/messages", json={"text": "Chat khác"}, headers=h_a)
+    elapsed = time.monotonic() - t0
+    assert r_same.status_code == 409 and "đang xử lý" in r_same.json()["detail"]
+    assert r_other_chat.status_code == 409 and "đang xử lý" in r_other_chat.json()["detail"]
+    assert elapsed < 0.2
+
+    # Owner khác không bị chặn và chạy xong trong lúc lượt của A vẫn đang chờ search_flights.
+    r_b = c.post(f"/agent/chats/{chat_b}/messages", json={"text": "Chào"}, headers=h_b)
+    assert events(r_b)[-1]["turn"]["reply"] == "Chào B"
+    t.join()
+    assert events(first_res[0])[-1]["turn"]["reply"] == "Xong A"
+
+
+def test_send_and_approve_cannot_overlap_for_same_owner_and_release_slot_on_error():
+    fake = FakeBackend(hold_delay=0.35, search_delay=0.0)
+    app = create_app(model=scripted(*hold_flow(), AIMessage(content="Chào")), backend_url="http://be",
+                     transport=fake.transport, today=lambda: "2026-10-26", rate_limit=10)
+    c = TestClient(app)
+    h = {"Cookie": COOKIE, "X-XSRF-TOKEN": "from-header"}
+    chat = c.post("/agent/chats", headers=h).json()["chatId"]
+    pid = sent(c, chat, "Đặt vé", h)["cards"][-1]["proposalId"]
+
+    # approve đang chạy -> send bị 409 ngay lập tức.
+    held_res = []
+    t = threading.Thread(
+        target=lambda: held_res.append(c.post(f"/agent/chats/{chat}/proposals/{pid}/approve", headers=h))
+    )
+    t.start()
+    time.sleep(0.08)
+    t0 = time.monotonic()
+    r_send = c.post(f"/agent/chats/{chat}/messages", json={"text": "Nhắn đè"}, headers=h)
+    assert r_send.status_code == 409 and (time.monotonic() - t0) < 0.2
+    t.join()
+    assert held_res[0].status_code == 200
+
+    # Sau khi approve lỗi 404 (proposal đã dùng) thì slot owner vẫn phải được nhả, send kế tiếp chạy bình thường.
+    assert c.post(f"/agent/chats/{chat}/proposals/{pid}/approve", headers=h).status_code == 404
+    assert c.post(f"/agent/chats/{chat}/messages", json={"text": "Sau lỗi"}, headers=h).status_code == 200
+
+
+def test_approve_returns_409_while_send_is_running_for_same_owner():
+    fake = FakeBackend(search_delay=0.35)
+    c = client(fake, *hold_flow(), *hold_flow())
+    h = {"Cookie": COOKIE, "X-XSRF-TOKEN": "from-header"}
+    chat1 = c.post("/agent/chats", headers=h).json()["chatId"]
+    pid = sent(c, chat1, "Đặt vé", h)["cards"][-1]["proposalId"]
+    chat2 = c.post("/agent/chats", headers=h).json()["chatId"]
+
+    t = threading.Thread(
+        target=lambda: c.post(f"/agent/chats/{chat2}/messages", json={"text": "Tìm tiếp"}, headers=h)
+    )
+    t.start()
+    time.sleep(0.08)
+    t0 = time.monotonic()
+    r = c.post(f"/agent/chats/{chat1}/proposals/{pid}/approve", headers=h)
+    assert r.status_code == 409 and (time.monotonic() - t0) < 0.2
+    t.join()
+
