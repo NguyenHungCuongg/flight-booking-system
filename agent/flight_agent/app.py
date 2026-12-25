@@ -27,6 +27,7 @@ from flight_agent.chat import (
     HOURLY_TOKEN_LIMIT,
     MAX_CHATS_PER_OWNER,
     approve,
+    redact_pii,
     turn,
 )
 from flight_agent.model import make_model
@@ -243,7 +244,8 @@ def create_app(model=None, backend_url: str | None = None, transport: httpx.Base
                     with chat.lock:
                         if chat.deleted:
                             return
-                        chat.shown.append({"from": "user", "text": message.text})
+                        clean_text, _ = redact_pii(message.text)
+                        chat.shown.append({"from": "user", "text": clean_text})
                         chats.save(chat)
                         out = turn(chat, model, message.text, back, day,
                                    on_step=lambda t: events.put({"type": "step", **t}),

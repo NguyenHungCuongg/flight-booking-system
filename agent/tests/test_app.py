@@ -617,3 +617,36 @@ def test_global_max_concurrent_streams_returns_429_and_recovers_after_close():
     ok_b = c.post(f"/agent/chats/{chat_b}/messages", json={"text": "B sau"}, headers=h_b)
     assert ok_b.status_code == 200
 
+
+def test_send_redacts_pii_in_shown_title_and_sqlite_even_when_turn_crashes(tmp_path):
+    import sqlite3
+    db = str(tmp_path / "pii-app.sqlite3")
+    fake = FakeBackend()
+    h = {"Cookie": COOKIE}
+
+    # Lượt bình thường: shown, title và payload trong SQLite đều đã che; reply có cảnh báo bảo mật.
+    app = create_app(
+        model=scripted(AIMessage(content="Bạn cho mình biết thêm ngày bay nhé.")),
+        backend_url="http://be", transport=fake.transport, today=lambda: "2026-10-26", db_path=db,
+    )
+    c = TestClient(app)
+    chat_id = c.post("/agent/chats", headers=h).json()["chatId"]
+    out = sent(c, chat_id, "CCCD 079204001234 thẻ 4532-0151-1283-0366 đặt vé", h)
+    assert "không nhập số CCCD" in out["reply"]
+    view = c.get(f"/agent/chats/{chat_id}", headers=h).json()
+    assert view["entries"][0] == {"from": "user", "text": "CCCD [ĐÃ ẨN CCCD] thẻ [ĐÃ ẨN SỐ THẺ] đặt vé"}
+    listed = c.get("/agent/chats", headers=h).json()["chats"]
+    assert "079204001234" not in listed[0]["title"] and "4532" not in listed[0]["title"]
+
+    # Lượt crash ngay sau khi lưu tin khách: SQLite vẫn tuyệt đối không chứa PII thô.
+    app_crash = create_app(
+        model=scripted(RuntimeError("boom")),
+        backend_url="http://be", transport=fake.transport, today=lambda: "2026-10-26", db_path=db,
+    )
+    c2 = TestClient(app_crash)
+    chat2 = c2.post("/agent/chats", headers=h).json()["chatId"]
+    c2.post(f"/agent/chats/{chat2}/messages", json={"text": "Thẻ 4532015112830366"}, headers=h)
+    with sqlite3.connect(db) as conn:
+        dump = " ".join(f"{t} {p}" for t, p in conn.execute("SELECT title, payload FROM chats").fetchall())
+    assert "079204001234" not in dump and "4532" not in dump
+

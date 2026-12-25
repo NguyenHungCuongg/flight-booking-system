@@ -4,6 +4,7 @@ turn() chạy model; approve() thì không: khi khách bấm "Giữ chỗ", code
 """
 import json
 import logging
+import re
 import sqlite3
 import threading
 import time
@@ -28,6 +29,50 @@ TITLE_MAX = 60                      # độ dài tối đa của tiêu đề cha
 HOURLY_TOKEN_LIMIT = 150_000        # trần token mỗi giờ cho mỗi chủ sở hữu
 DAILY_TOKEN_LIMIT = 500_000         # trần token mỗi ngày cho mỗi chủ sở hữu
 TOKEN_USAGE_RETENTION_SECONDS = 2 * 86_400.0  # giữ lịch sử token 2 ngày để tính cửa sổ 24h
+CARD_CANDIDATE_RE = re.compile(r"(?<!\d)(?:\d[ -]?){12,18}\d(?!\d)")
+CCCD_RE = re.compile(r"(?<!\d)0\d{11}(?!\d)")
+PII_WARNING = (
+    "(Lưu ý bảo mật: Hệ thống đã tự động ẩn thông tin nhạy cảm như số CCCD hoặc số thẻ ngân hàng. "
+    "Vui lòng không nhập số CCCD, hộ chiếu hay thẻ ngân hàng vào khung chat.)"
+)
+
+
+def luhn_valid(digits: str) -> bool:
+    """Kiểm tra chuỗi chữ số có thoả thuật toán Luhn của số thẻ thanh toán hay không."""
+    if not digits.isdigit():
+        return False
+    total = 0
+    for idx, ch in enumerate(reversed(digits)):
+        n = int(ch)
+        if idx % 2 == 1:
+            n *= 2
+            if n > 9:
+                n -= 9
+        total += n
+    return total % 10 == 0
+
+
+def redact_pii(text: str) -> tuple[str, list[str]]:
+    """Ẩn số thẻ thanh toán hợp lệ Luhn (13–19 số) và CCCD 12 số trước khi lưu hoặc gửi LLM."""
+    kinds: list[str] = []
+
+    def _mask_card(m: re.Match) -> str:
+        digits = re.sub(r"\D", "", m.group(0))
+        # Theo ISO/IEC 7812, số thẻ thanh toán không bắt đầu bằng 0 (tránh che nhầm SĐT + năm hoặc 0000...).
+        if 13 <= len(digits) <= 19 and digits[0] != "0" and luhn_valid(digits):
+            if "card" not in kinds:
+                kinds.append("card")
+            return "[ĐÃ ẨN SỐ THẺ]"
+        return m.group(0)
+
+    def _mask_cccd(m: re.Match) -> str:
+        if "cccd" not in kinds:
+            kinds.append("cccd")
+        return "[ĐÃ ẨN CCCD]"
+
+    cleaned = CARD_CANDIDATE_RE.sub(_mask_card, text)
+    cleaned = CCCD_RE.sub(_mask_cccd, cleaned)
+    return cleaned, kinds
 
 
 class ChatLimitError(Exception):
@@ -322,6 +367,7 @@ def turn(chat: Chat, model, text: str, backend: Backend, today: str, on_step=Non
          store: Chats | None = None, cancel_event: threading.Event | None = None) -> dict:
     with chat.lock:
         t0 = time.monotonic()
+        text, redacted = redact_pii(text)
         h = chat.harness
         h.begin_turn(backend, today, on_step, cancel_event=cancel_event)
         before = h.proposal
@@ -340,7 +386,15 @@ def turn(chat: Chat, model, text: str, backend: Backend, today: str, on_step=Non
             if h.stop_reason:
                 # Lần invoke bị huỷ có thể còn tool call chưa có kết quả: chỉ giữ tin nhắn của khách.
                 out = _handoff(chat, HumanMessage(text))
+                if redacted:
+                    # UI ẩn turn.reply khi có thẻ handoff nên phải gắn cảnh báo vào cả card["question"].
+                    card = h.cards[-1]
+                    card["question"] = f"{card['question']}\n{PII_WARNING}"
+                    out["reply"] = card["question"]
+                    chat.history[-1] = AIMessage(card["question"])
             else:
+                if redacted:
+                    reply = f"{reply}\n\n{PII_WARNING}" if reply else PII_WARNING
                 out = _result(chat, reply)
             if store is not None:
                 store.save(chat)

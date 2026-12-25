@@ -687,3 +687,72 @@ def test_turn_stops_early_on_cancel_event_records_tokens_and_restores_previous_p
     assert store.token_usage("user:3") == (530, 530)
 
 
+def test_redact_pii_masks_luhn_cards_and_cccd_without_false_positives():
+    from flight_agent.chat import redact_pii
+
+    # Thẻ Visa 16 số (khoảng trắng / dấu gạch / liền) hợp lệ Luhn + CCCD 12 số đầu 0
+    raw = (
+        "Đặt cho An, CCCD 079204001234, thẻ 4532-0151-1283-0366 và 4532 0151 1283 0366 "
+        "hoặc 4532015112830366, SĐT 0901234567, sinh 12/03/2004, giá 2000000, mã K7M2QX."
+    )
+    clean, kinds = redact_pii(raw)
+    assert kinds == ["card", "cccd"]
+    assert "079204001234" not in clean and "[ĐÃ ẨN CCCD]" in clean
+    assert "4532" not in clean and clean.count("[ĐÃ ẨN SỐ THẺ]") == 3
+    # Dữ liệu hợp lệ không bị che nhầm
+    assert "0901234567" in clean and "12/03/2004" in clean and "2000000" in clean and "K7M2QX" in clean
+
+    # Số không qua Luhn, toàn 0, SĐT + năm (bắt đầu bằng 0), 13 số đầu 0 không bị che nhầm
+    safe_cases = [
+        "Thẻ sai Luhn 4532-0151-1283-0365",
+        "Toàn không 0000 0000 0000 0000",
+        "SĐT 0901234567 2026 đặt vé 1.850.000 đ",
+        "Mã dài 0123456789012 không phải CCCD 12 số",
+    ]
+    for text in safe_cases:
+        out_text, out_kinds = redact_pii(text)
+        assert out_text == text and out_kinds == []
+
+
+def test_turn_redacts_pii_before_llm_sqlite_and_attaches_warning_even_on_handoff(tmp_path):
+    from pydantic import Field
+    from tests.fakes import ScriptedModel
+
+    class RecordingModel(ScriptedModel):
+        seen: list = Field(default_factory=list)
+
+        def _generate(self, messages, stop=None, run_manager=None, **kwargs):
+            self.seen.append(list(messages))
+            return super()._generate(messages, stop=stop, run_manager=run_manager, **kwargs)
+
+    db = tmp_path / "pii.sqlite3"
+    store = Chats(db)
+    fake = FakeBackend()
+    chat = store.create("user:3")
+    m = RecordingModel(messages=iter([AIMessage(content="Mình đã nhận thông tin.")]))
+    out = turn(chat, m, "Đặt vé, CCCD 079204001234, thẻ 4532 0151 1283 0366", fake.backend(), TODAY, store=store)
+
+    # Model chỉ nhận văn bản đã che, không thấy CCCD hay số thẻ gốc.
+    human_texts = [msg.content for batch in m.seen for msg in batch if msg.type == "human"]
+    assert human_texts and all("079204001234" not in t and "4532" not in t for t in human_texts)
+    assert any("[ĐÃ ẨN CCCD]" in t and "[ĐÃ ẨN SỐ THẺ]" in t for t in human_texts)
+    # Câu trả lời kèm cảnh báo ngắn gọn và SQLite không lưu dữ liệu thô.
+    assert "không nhập số CCCD" in out["reply"]
+    raw_row = store._conn.execute("SELECT title, payload FROM chats WHERE id = ?", (chat.id,)).fetchone()
+    assert "079204001234" not in raw_row[1] and "4532" not in raw_row[1]
+
+    # Khi lượt kết thúc bằng handoff (no_match), cảnh báo PII vẫn hiển thị trong card["question"].
+    chat2 = store.create("user:3")
+    out2 = turn(
+        chat2,
+        scripted(call("set_constraints", **{**ROUTE, "max_price": 1_000_000}), call("search_flights")),
+        "Tìm vé dưới 1 triệu, CCCD 079204001234",
+        fake.backend(),
+        TODAY,
+        store=store,
+    )
+    assert out2["cards"][-1]["type"] == "handoff"
+    assert "không nhập số CCCD" in out2["cards"][-1]["question"]
+    assert out2["reply"] == out2["cards"][-1]["question"]
+
+

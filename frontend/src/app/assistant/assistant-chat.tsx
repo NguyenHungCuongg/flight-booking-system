@@ -404,46 +404,52 @@ export default function AssistantChat() {
             </p>
           )}
           {error && <Notice>{error}</Notice>}
-          <form onSubmit={send} className="flex gap-8">
-            <label htmlFor="assistant-input" className="sr-only">
-              Tin nhắn cho trợ lý
-            </label>
-            <input
-              ref={inputRef}
-              id="assistant-input"
-              value={text}
-              onChange={(e) => setText(e.target.value)}
-              disabled={busy}
-              maxLength={1000}
-              autoComplete="off"
-              placeholder="Nhắn cho trợ lý…"
-              className="min-h-40 min-w-0 flex-1 rounded-inner border border-line-strong bg-surface px-14 py-8 transition-[border-color,box-shadow] duration-200 focus:border-accent focus:shadow-[0_0_0_3px_var(--color-accent-soft)] focus:outline-none"
-            />
-            {busy && streaming ? (
-              <button
-                type="button"
-                className={pillLine}
-                onClick={stopStream}
-              >
-                Dừng
-              </button>
-            ) : (
-              <button
-                type="submit"
-                className={
-                  busy
-                    ? pillPrimary
-                    : pillPrimary.replace(
-                        "disabled:cursor-wait",
-                        "disabled:cursor-not-allowed",
-                      )
-                }
-                disabled={busy || !text.trim()}
-              >
-                Gửi
-              </button>
-            )}
-          </form>
+          <div className="grid gap-6">
+            <form onSubmit={send} className="flex gap-8">
+              <label htmlFor="assistant-input" className="sr-only">
+                Tin nhắn cho trợ lý
+              </label>
+              <input
+                ref={inputRef}
+                id="assistant-input"
+                aria-describedby="assistant-pii-note"
+                value={text}
+                onChange={(e) => setText(e.target.value)}
+                disabled={busy}
+                maxLength={1000}
+                autoComplete="off"
+                placeholder="Nhắn cho trợ lý…"
+                className="min-h-40 min-w-0 flex-1 rounded-inner border border-line-strong bg-surface px-14 py-8 transition-[border-color,box-shadow] duration-200 focus:border-accent focus:shadow-[0_0_0_3px_var(--color-accent-soft)] focus:outline-none"
+              />
+              {busy && streaming ? (
+                <button
+                  type="button"
+                  className={pillLine}
+                  onClick={stopStream}
+                >
+                  Dừng
+                </button>
+              ) : (
+                <button
+                  type="submit"
+                  className={
+                    busy
+                      ? pillPrimary
+                      : pillPrimary.replace(
+                          "disabled:cursor-wait",
+                          "disabled:cursor-not-allowed",
+                        )
+                  }
+                  disabled={busy || !text.trim()}
+                >
+                  Gửi
+                </button>
+              )}
+            </form>
+            <p id="assistant-pii-note" className="text-caption text-muted">
+              Không nhập số CCCD, hộ chiếu hay số thẻ ngân hàng vào khung chat.
+            </p>
+          </div>
         </section>
       </main>
     </div>
