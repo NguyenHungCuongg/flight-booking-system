@@ -29,7 +29,7 @@ Mỗi đợt dưới đây có phạm vi độc lập, khuyến nghị viết th
 | **H-02** | Đợt 1 | **P0** | Chống TOCTOU trong cửa sổ 15 phút khi `approve()` (re-quote trước khi hold; tuỳ chọn `expectedTotalAmount` ở Backend) | `agent/flight_agent/chat.py` *(tuỳ chọn `backend/`)* | [x] |
 | **H-03** | Đợt 1 | **P0** | Kiểm tra `role == "CUSTOMER"` ngay trong `require_owner()` để chặn `STAFF`/`ADMIN` dùng trợ lý | `agent/flight_agent/app.py` | [x] |
 | **H-04** | Đợt 2 | **P1** | Chặn chạy đồng thời theo `owner`/`chat_id` (`409 Conflict`) + bật SQLite `WAL` & `busy_timeout` | `agent/flight_agent/app.py`, `chat.py` | [x] |
-| **H-05** | Đợt 2 | **P1** | Bổ sung hạn mức token theo giờ/ngày cho từng `owner` (chống Denial of Wallet) | `agent/flight_agent/app.py`, `chat.py` | [ ] |
+| **H-05** | Đợt 2 | **P1** | Bổ sung hạn mức token theo giờ/ngày cho từng `owner` (chống Denial of Wallet) | `agent/flight_agent/app.py`, `chat.py` | [x] |
 | **H-06** | Đợt 2 | **P1** | Giới hạn số kết nối SSE đồng thời & huỷ sớm vòng ReAct khi client ngắt kết nối / bấm "Dừng" | `agent/flight_agent/app.py`, `core.py`, `react.py` | [ ] |
 | **H-07** | Đợt 3 | **P1** | Redact/mask PII nhạy cảm (CCCD 12 số, số thẻ ngân hàng) ở đầu vào `turn()` trước khi lưu SQLite & gửi LLM | `agent/flight_agent/chat.py` *(hoặc `app.py`)*, `frontend/.../assistant-chat.tsx` | [ ] |
 | **H-08** | Đợt 3 | **P1** | Phòng thủ Indirect Prompt Injection: bọc `ToolMessage` bằng delimiter `<tool_data>` & cập nhật `SYSTEM_PROMPT` | `agent/flight_agent/react.py`, `core.py` | [ ] |

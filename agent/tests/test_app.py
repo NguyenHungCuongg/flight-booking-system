@@ -449,3 +449,55 @@ def test_approve_returns_409_while_send_is_running_for_same_owner():
     assert r.status_code == 409 and (time.monotonic() - t0) < 0.2
     t.join()
 
+
+def test_daily_token_limit_blocks_next_turn_with_429_persists_across_restart_and_isolates_owners(tmp_path):
+    db = str(tmp_path / "quota.sqlite3")
+    fake = FakeBackend(me_by_session={
+        "s1": {"id": 3, "fullName": "A", "email": "a@demo.local", "phone": "090", "role": "CUSTOMER", "status": "ACTIVE"},
+        "s2": {"id": 4, "fullName": "B", "email": "b@demo.local", "phone": "091", "role": "CUSTOMER", "status": "ACTIVE"},
+    })
+    heavy = AIMessage(content="Xong lượt 1", usage_metadata={"input_tokens": 300, "output_tokens": 250, "total_tokens": 550})
+    light = AIMessage(content="Chào B", usage_metadata={"input_tokens": 50, "output_tokens": 50, "total_tokens": 100})
+    # Chỉ có 1 câu trả lời cho A và 1 cho B: nếu lượt 2 của A lọt qua tới model sẽ ném StopIteration.
+    app1 = create_app(model=scripted(heavy, light), backend_url="http://be",
+                      transport=fake.transport, today=lambda: "2026-10-26",
+                      db_path=db, daily_token_limit=500, rate_limit=2)
+    c1 = TestClient(app1)
+    h_a, h_b = {"Cookie": "JSESSIONID=s1"}, {"Cookie": "JSESSIONID=s2"}
+    chat_a = c1.post("/agent/chats", headers=h_a).json()["chatId"]
+    chat_b = c1.post("/agent/chats", headers=h_b).json()["chatId"]
+
+    assert sent(c1, chat_a, "Lượt 1", h_a)["reply"] == "Xong lượt 1"
+    blocked = c1.post(f"/agent/chats/{chat_a}/messages", json={"text": "Lượt 2"}, headers=h_a)
+    assert blocked.status_code == 429 and "hạn mức" in blocked.json()["detail"]
+
+    # Gửi lại thêm lần nữa vẫn nhận 429 (không bị kẹt 409 do rò rỉ active_owners).
+    blocked_again = c1.post(f"/agent/chats/{chat_a}/messages", json={"text": "Lượt 3"}, headers=h_a)
+    assert blocked_again.status_code == 429
+
+    # Owner B không bị ảnh hưởng.
+    assert sent(c1, chat_b, "Chào", h_b)["reply"] == "Chào B"
+
+    # Sau khi restart service với cùng db_path, user A vẫn bị chặn 429 và không gọi model.
+    app2 = create_app(model=scripted(), backend_url="http://be",
+                      transport=fake.transport, today=lambda: "2026-10-26",
+                      db_path=db, daily_token_limit=500)
+    c2 = TestClient(app2)
+    after_restart = c2.post(f"/agent/chats/{chat_a}/messages", json={"text": "Sau restart"}, headers=h_a)
+    assert after_restart.status_code == 429 and "hôm nay" in after_restart.json()["detail"]
+
+
+def test_hourly_token_limit_from_env_blocks_before_model(monkeypatch):
+    monkeypatch.setenv("AGENT_HOURLY_TOKEN_LIMIT", "400")
+    monkeypatch.setenv("AGENT_DAILY_TOKEN_LIMIT", "5000")
+    heavy = AIMessage(content="OK", usage_metadata={"input_tokens": 250, "output_tokens": 200, "total_tokens": 450})
+    app = create_app(model=scripted(heavy), backend_url="http://be",
+                     transport=FakeBackend().transport, today=lambda: "2026-10-26")
+    c = TestClient(app)
+    h = {"Cookie": COOKIE}
+    chat = c.post("/agent/chats", headers=h).json()["chatId"]
+
+    assert sent(c, chat, "1", h)["reply"] == "OK"
+    r = c.post(f"/agent/chats/{chat}/messages", json={"text": "2"}, headers=h)
+    assert r.status_code == 429 and "giờ này" in r.json()["detail"]
+

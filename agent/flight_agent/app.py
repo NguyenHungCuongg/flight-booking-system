@@ -18,7 +18,16 @@ from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 
 from flight_agent.backend import Backend, BackendError
-from flight_agent.chat import Chat, ChatLimitError, Chats, MAX_CHATS_PER_OWNER, approve, turn
+from flight_agent.chat import (
+    Chat,
+    ChatLimitError,
+    Chats,
+    DAILY_TOKEN_LIMIT,
+    HOURLY_TOKEN_LIMIT,
+    MAX_CHATS_PER_OWNER,
+    approve,
+    turn,
+)
 from flight_agent.model import make_model
 
 log = logging.getLogger(__name__)
@@ -30,6 +39,18 @@ def vn_today(now: datetime | None = None) -> str:
     return (now or datetime.now(timezone.utc)).astimezone(VN).date().isoformat()
 
 
+def _env_int(name: str, default: int) -> int:
+    """Đọc số nguyên dương từ biến môi trường; không hợp lệ hoặc <= 0 thì trả về `default`."""
+    raw = os.environ.get(name)
+    if raw is None:
+        return default
+    try:
+        val = int(raw)
+    except ValueError:
+        return default
+    return val if val > 0 else default
+
+
 class Message(BaseModel):
     text: str = Field(min_length=1, max_length=1000)
 
@@ -37,10 +58,13 @@ class Message(BaseModel):
 def create_app(model=None, backend_url: str | None = None, transport: httpx.BaseTransport | None = None,
                today: Callable[[], str] = vn_today, rate_limit: int = 15,
                rate_window: float = 60.0, db_path: str | None = None,
-               chat_rate_limit: int = 10, max_chats_per_owner: int = MAX_CHATS_PER_OWNER) -> FastAPI:
+               chat_rate_limit: int = 10, max_chats_per_owner: int = MAX_CHATS_PER_OWNER,
+               hourly_token_limit: int | None = None, daily_token_limit: int | None = None) -> FastAPI:
     load_dotenv()
     model = model or make_model()
     backend_url = backend_url or os.environ.get("BACKEND_URL", "http://localhost:8080")
+    hourly_limit = _env_int("AGENT_HOURLY_TOKEN_LIMIT", HOURLY_TOKEN_LIMIT) if hourly_token_limit is None else hourly_token_limit
+    daily_limit = _env_int("AGENT_DAILY_TOKEN_LIMIT", DAILY_TOKEN_LIMIT) if daily_token_limit is None else daily_token_limit
     chats = Chats(db_path or os.environ.get("AGENT_DB_PATH", ":memory:"),
                   max_chats_per_owner=max_chats_per_owner)
     rate_buckets: dict[str, deque[float]] = {}
@@ -72,6 +96,20 @@ def create_app(model=None, backend_url: str | None = None, transport: httpx.Base
             if len(bucket) >= limit:
                 raise HTTPException(429, detail)
             bucket.append(now)
+
+    def check_token_quota(owner: str) -> None:
+        """Chặn lượt mới bằng HTTP 429 khi `owner` đã chạm hạn mức token giờ hoặc ngày."""
+        hourly_used, daily_used = chats.token_usage(owner)
+        if hourly_limit > 0 and hourly_used >= hourly_limit:
+            raise HTTPException(
+                429,
+                "Bạn đã dùng hết hạn mức trợ lý trong giờ này. Vui lòng thử lại sau hoặc tự đặt trên /flights.",
+            )
+        if daily_limit > 0 and daily_used >= daily_limit:
+            raise HTTPException(
+                429,
+                "Bạn đã dùng hết hạn mức trợ lý trong hôm nay. Vui lòng thử lại ngày mai hoặc tự đặt trên /flights.",
+            )
 
     def check_rate_limit(owner: str) -> None:
         _check_bucket(rate_buckets, owner, rate_limit,
@@ -147,6 +185,7 @@ def create_app(model=None, backend_url: str | None = None, transport: httpx.Base
         chat = chat_of(request, chat_id, owner)     # 404 trả JSON trước khi stream
         acquire_owner(owner)
         try:
+            check_token_quota(owner)
             check_rate_limit(owner)
             back, day, events = backend(request), today(), queue.Queue()
 
