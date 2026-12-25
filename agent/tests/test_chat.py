@@ -608,3 +608,47 @@ def test_sqlite_enables_busy_timeout_and_wal_for_file_db(tmp_path):
     assert mem_store._conn.execute("PRAGMA journal_mode").fetchone()[0].lower() == "memory"
 
 
+def test_token_usage_tracks_hourly_daily_windows_isolates_owners_and_survives_restart(tmp_path):
+    db = tmp_path / "tokens.sqlite3"
+    store = Chats(db)
+    t0 = 1_700_000_000.0
+
+    # 25 giờ trước: quá cả cửa sổ ngày; 3 giờ trước: còn trong ngày, ngoài giờ; hiện tại: trong cả 2.
+    store.record_tokens("user:A", 1_000, now=t0 - 25 * 3600)
+    store.record_tokens("user:A", 400, now=t0 - 3 * 3600)
+    store.record_tokens("user:A", 250, now=t0 - 60)
+    store.record_tokens("user:A", 0, now=t0)  # bỏ qua số <= 0
+    store.record_tokens("user:B", 999, now=t0 - 30)
+
+    assert store.token_usage("user:A", now=t0) == (250, 650)
+    assert store.token_usage("user:B", now=t0) == (999, 999)
+
+    # Bền vững sau khi khởi động lại service và mở lại SQLite.
+    reloaded = Chats(db)
+    assert reloaded.token_usage("user:A", now=t0) == (250, 650)
+    assert reloaded.token_usage("user:B", now=t0) == (999, 999)
+
+
+def test_turn_records_tokens_even_when_turn_crashes_or_chat_deleted(tmp_path):
+    db = tmp_path / "turn-tokens.sqlite3"
+    store = Chats(db)
+    fake = FakeBackend()
+    chat = store.create("user:3")
+    step1 = AIMessage(
+        content="",
+        tool_calls=[{"name": "set_constraints", "args": ROUTE, "id": "call-tok-1"}],
+        usage_metadata={"input_tokens": 200, "output_tokens": 120, "total_tokens": 320},
+    )
+    # Sau khi gọi model 1 lần tốn 320 token, model crash bất ngờ.
+    with pytest.raises(RuntimeError):
+        turn(chat, scripted(step1, RuntimeError("boom")), "Tìm vé", fake.backend(), TODAY, store=store)
+    assert store.token_usage("user:3") == (320, 320)
+
+    # Xoá chat vẫn không trốn được kế toán token cho lượt tiếp theo.
+    chat2 = store.create("user:3")
+    chat2.deleted = True
+    reply = AIMessage(content="Chào", usage_metadata={"input_tokens": 100, "output_tokens": 80, "total_tokens": 180})
+    turn(chat2, scripted(reply), "Xin chào", fake.backend(), TODAY, store=store)
+    assert store.token_usage("user:3") == (500, 500)
+
+

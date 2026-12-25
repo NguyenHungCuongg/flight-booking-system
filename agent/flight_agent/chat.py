@@ -25,6 +25,9 @@ CHAT_TTL_SECONDS = 7 * 86_400.0     # giữ lịch sử chat tối đa 7 ngày
 MAX_CHATS_PER_OWNER = 30            # giới hạn số chat lưu trữ cho mỗi chủ sở hữu
 LIST_CHATS_LIMIT = 20               # số cuộc trò chuyện gần nhất trả về cho mỗi khách
 TITLE_MAX = 60                      # độ dài tối đa của tiêu đề chat
+HOURLY_TOKEN_LIMIT = 150_000        # trần token mỗi giờ cho mỗi chủ sở hữu
+DAILY_TOKEN_LIMIT = 500_000         # trần token mỗi ngày cho mỗi chủ sở hữu
+TOKEN_USAGE_RETENTION_SECONDS = 2 * 86_400.0  # giữ lịch sử token 2 ngày để tính cửa sổ 24h
 
 
 class ChatLimitError(Exception):
@@ -80,6 +83,13 @@ class Chats:
             )
             self._conn.execute(
                 "CREATE INDEX IF NOT EXISTS idx_chats_owner_updated ON chats(owner, updated_at DESC)"
+            )
+            self._conn.execute(
+                "CREATE TABLE IF NOT EXISTS token_usage ("
+                "owner TEXT NOT NULL, recorded_at REAL NOT NULL, tokens INTEGER NOT NULL)"
+            )
+            self._conn.execute(
+                "CREATE INDEX IF NOT EXISTS idx_token_usage_owner_time ON token_usage(owner, recorded_at)"
             )
             # Bảng v3 đã có `owner` nhưng chưa có cột `proposal_expires_at`: thêm cột và điền lại từ payload.
             if cols and "proposal_expires_at" not in cols:
@@ -250,6 +260,33 @@ class Chats:
             cur = self._conn.execute("DELETE FROM chats WHERE id = ? AND owner = ?", (chat_id, owner))
             return cur.rowcount > 0
 
+    def record_tokens(self, owner: str, tokens: int, now: float | None = None) -> None:
+        """Ghi nhận số token đã dùng cho `owner` và dọn các bản ghi quá hạn lưu trữ."""
+        if tokens <= 0:
+            return
+        ts = time.time() if now is None else now
+        with self._db_lock, self._conn:
+            self._conn.execute(
+                "INSERT INTO token_usage(owner, recorded_at, tokens) VALUES (?, ?, ?)",
+                (owner, ts, int(tokens)),
+            )
+            self._conn.execute(
+                "DELETE FROM token_usage WHERE recorded_at < ?",
+                (ts - TOKEN_USAGE_RETENTION_SECONDS,),
+            )
+
+    def token_usage(self, owner: str, now: float | None = None) -> tuple[int, int]:
+        """Trả (hourly_used, daily_used) tổng token của `owner` trong 3.600s và 86.400s gần nhất."""
+        ts = time.time() if now is None else now
+        with self._db_lock:
+            hourly, daily = self._conn.execute(
+                "SELECT COALESCE(SUM(CASE WHEN recorded_at >= ? THEN tokens ELSE 0 END), 0), "
+                "COALESCE(SUM(tokens), 0) "
+                "FROM token_usage WHERE owner = ? AND recorded_at >= ?",
+                (ts - 3_600.0, owner, ts - 86_400.0),
+            ).fetchone()
+        return int(hourly), int(daily)
+
 
 trace_log = logging.getLogger("flight_agent.trace")
 
@@ -289,23 +326,28 @@ def turn(chat: Chat, model, text: str, backend: Backend, today: str, on_step=Non
         h.begin_turn(backend, today, on_step)
         before = h.proposal
         try:
-            reply, chat.history = run_turn(h, model, chat.history, text)
-        except StopRun:
-            pass
-        except INFRA_ERRORS:
-            h.stop("infra")
-        except Exception:
-            h.proposal = before     # lượt hỏng không trả thẻ nào, nên đề xuất của nó không được duyệt
-            raise
-        if h.stop_reason:
-            # Lần invoke bị huỷ có thể còn tool call chưa có kết quả: chỉ giữ tin nhắn của khách.
-            out = _handoff(chat, HumanMessage(text))
-        else:
-            out = _result(chat, reply)
-        if store is not None:
-            store.save(chat)
-        log_turn(chat.id, "turn", h, int((time.monotonic() - t0) * 1000))
-        return out
+            try:
+                reply, chat.history = run_turn(h, model, chat.history, text)
+            except StopRun:
+                pass
+            except INFRA_ERRORS:
+                h.stop("infra")
+            except Exception:
+                h.proposal = before     # lượt hỏng không trả thẻ nào, nên đề xuất của nó không được duyệt
+                raise
+            if h.stop_reason:
+                # Lần invoke bị huỷ có thể còn tool call chưa có kết quả: chỉ giữ tin nhắn của khách.
+                out = _handoff(chat, HumanMessage(text))
+            else:
+                out = _result(chat, reply)
+            if store is not None:
+                store.save(chat)
+            log_turn(chat.id, "turn", h, int((time.monotonic() - t0) * 1000))
+            return out
+        finally:
+            # Ghi token ở finally để cả lượt lỗi/crash hay chat đã xoá vẫn bị tính vào hạn mức.
+            if store is not None and h.tokens_used > 0:
+                store.record_tokens(chat.owner, h.tokens_used)
 
 
 def approve(chat: Chat, model, proposal_id: str, backend: Backend, today: str,
