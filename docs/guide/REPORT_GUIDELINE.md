@@ -33,10 +33,10 @@ Khi tạo ra bất kỳ nội dung nào cho cuốn báo cáo này, bạn **BẮT
 
    - Đặt mã code vào trong block \`\`\`mermaid ... \`\`\` để Markdown có thể hiển thị.
 
-5. **Xử lý Ảnh chụp màn hình (Screenshots) bằng Placeholder:**
-   - AI không thể tự chụp ảnh giao diện phần mềm. Tại bất kỳ vị trí nào cần chèn hình ảnh minh họa (ví dụ: Giao diện màn hình, minh họa tính năng), hãy đặt placeholder với mô tả rõ ràng để người dùng tự chụp và chèn vào.
+5. **Xử lý Ảnh chụp màn hình (Screenshots):**
+   - Khi có thể khởi chạy ứng dụng và `playwright-cli`, Agent **chủ động tự chụp ảnh màn hình** theo quy trình trong `report/SCREENSHOTS.md`, kiểm tra trực quan từng ảnh, lưu vào `report/images/` và chèn trực tiếp bằng cú pháp Markdown `![Hình 5.x: <Tên màn hình>](images/<tên-file>.png)`.
 
-   - _Cú pháp bắt buộc:_ `[👉 CHÚ Ý: Người dùng chèn ảnh chụp màn hình <Tên màn hình/Chức năng> tại đây]`
+   - Chỉ đặt placeholder khi không thể chạy ứng dụng cục bộ hoặc bị chặn bởi dịch vụ ngoài: `[👉 CHÚ Ý: Người dùng chèn ảnh chụp màn hình <Tên màn hình/Chức năng> tại đây]`.
 
 6. **Tuân thủ Cấu trúc Bảng biểu:**
    - Khi được yêu cầu điền thông tin vào các phần có Bảng (Table), phải giữ ĐÚNG số lượng cột và tên Cột theo mẫu định sẵn ở Phần 2. Không được tự ý gộp, thêm hay bớt cột.
@@ -152,16 +152,16 @@ _5.2. Danh sách các màn hình_
 
 _5.3. Mô tả các màn hình_
 
-- Màn hình A:
-  - Giao diện: `[👉 CHÚ Ý: Người dùng chèn ảnh chụp màn hình <Tên màn hình> tại đây]`
-  - Mô tả các đối tượng trên màn hình:
+- 5.3.1. Màn hình A:
+  - a. Giao diện: `![Hình 5.x: Màn hình <Tên màn hình>](images/<tên-file>.png)` *(Agent tự chụp bằng `playwright-cli` theo `report/SCREENSHOTS.md`; chỉ dùng placeholder `[👉 CHÚ Ý: ...]` nếu không chạy được ứng dụng)*
+  - b. Mô tả các đối tượng trên màn hình:
 
 | STT | Tên | Kiểu | Ràng buộc | Chức năng |
 | --- | --- | ---- | --------- | --------- |
 | 1   |     |      |           |           |
 | 2   |     |      |           |           |
 
-- Danh sách biến cố và xử lý tương ứng trên màn hình:
+  - c. Danh sách biến cố và xử lý tương ứng trên màn hình:
 
 | STT | Biến cố | Xử lý |
 | --- | ------- | ----- |
