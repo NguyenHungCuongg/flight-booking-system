@@ -154,13 +154,13 @@ Mỗi thành viên chịu trách nhiệm xuyên suốt (cơ sở dữ liệu, ng
 
 _Bảng 1.6: Bảng phân công trách nhiệm các thành viên trong nhóm_
 
-| Nhóm | Thành viên phụ trách    | Phân hệ đảm nhiệm                                                                | Gói công việc chính |
-| :--: | ----------------------- | -------------------------------------------------------------------------------- | :-----------------: |
-|  A   | Phạm Duy Hoàng          | Nền tảng chung, xác thực tài khoản, dịch vụ email và giao diện nhân viên (Staff) |   G1, G2, G6        |
-|  B   | Huỳnh Quang Minh Quân   | Danh mục sân bay/hãng bay/gói giá, lập lịch chuyến bay, sự cố và giao diện Admin |   G3, G6, G7        |
-|  C   | Nguyễn Hùng Cường       | Tìm kiếm chuyến bay, báo giá, giữ chỗ và quản lý vòng đời booking                |   G3, G4, G5        |
-|  D   | Hồ Minh Đạt             | Tích hợp cổng thanh toán VNPay, xuất vé điện tử, nghiệp vụ hoàn vé và đổi chuyến |   G5, G6            |
-|  E   | Đặng Nguyễn Hoàng Thạch | Quản lý voucher, báo cáo thống kê, nền tảng giao diện web và tích hợp phát hành  |   G1, G4, G7, G8    |
+| STT | Thành viên phụ trách    | Vai trò & phân hệ đảm nhiệm                                                                          | Gói công việc chính |
+| :-: | ----------------------- | ---------------------------------------------------------------------------------------------------- | :-----------------: |
+|  1  | Nguyễn Hùng Cường       | Trưởng nhóm — Kiến trúc tổng thể, CSDL, tích hợp hệ thống và phân hệ đặt vé, báo giá, giữ chỗ        |   G1, G4, G8        |
+|  2  | Hồ Minh Đạt             | Phân hệ thanh toán VNPay, xuất vé điện tử và hậu mãi (hoàn vé, đổi lịch trình chuyến bay)            |   G5, G6            |
+|  3  | Phạm Duy Hoàng          | Phân hệ lập lịch chuyến bay, kho ghế, tìm kiếm chuyến bay, xử lý sự cố lịch bay và manifest          |   G3, G6            |
+|  4  | Đặng Nguyễn Hoàng Thạch | Nền tảng bảo mật phiên/phân quyền, tham số hệ thống động, quản lý tài khoản và dịch vụ thông báo email |   G1, G2, G7        |
+|  5  | Huỳnh Quang Minh Quân   | Phân hệ danh mục (sân bay, hãng bay, gói giá, hành lý), khuyến mại voucher và báo cáo thống kê       |   G3, G4, G7        |
 
 ### 1.2.6. Quy trình kiểm thử và đảm bảo chất lượng
 
