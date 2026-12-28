@@ -3,6 +3,7 @@ package vn.edu.uit.flightbooking.promotion.domain;
 import java.time.Instant;
 import java.util.List;
 
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -54,6 +55,21 @@ public class VoucherService {
 		}
 		apply(voucher, fields);
 		return voucher;
+	}
+
+	/** Khoá ngoại từ bookings chặn xoá voucher đã từng được dùng; voucher chưa dùng thì xoá hẳn. */
+	@Transactional
+	public void delete(long id) {
+		Voucher voucher = vouchers.findById(id)
+			.orElseThrow(() -> new BusinessException(ErrorCode.RESOURCE_NOT_FOUND, "Không tìm thấy voucher"));
+		try {
+			vouchers.delete(voucher);
+			vouchers.flush();
+		}
+		catch (DataIntegrityViolationException e) {
+			throw new BusinessException(ErrorCode.RESOURCE_IN_USE,
+					"Voucher đã được sử dụng trong đặt chỗ nên không xoá được, hãy tắt kích hoạt");
+		}
 	}
 
 	/** Các ràng buộc CHECK của bảng {@code vouchers} mà Bean Validation không bắt được, báo theo trường. */

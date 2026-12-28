@@ -10,12 +10,14 @@ import {
   FormSkeleton,
   Notice,
   SelectField,
+  pillLine,
   pillPrimary,
   textLink,
 } from "@/components/form";
 import type { Schemas } from "@/lib/api";
 import { useAirports } from "@/lib/airports";
 import { clock, dmy } from "@/lib/booking";
+import { downloadCsv, printPage } from "@/lib/export";
 import { FLIGHT_STATUS, cabinLabel, listQuery, withCurrent } from "@/lib/staff";
 import { Pager } from "../../staff/staff-ui";
 import { useApi } from "@/lib/use-api";
@@ -82,7 +84,7 @@ export default function AdminFlightList() {
         <Form
           action="/admin/flights"
           key={params.toString()}
-          className="grid gap-16 sm:grid-cols-[repeat(auto-fit,minmax(160px,1fr))] sm:items-end"
+          className="grid gap-16 sm:grid-cols-[repeat(auto-fit,minmax(160px,1fr))] sm:items-end print:hidden"
         >
           <SelectField label="Điểm đi" name="from" defaultValue={from}>
             {withCurrent(airportOptions, from).map((opt) => (
@@ -131,6 +133,34 @@ export default function AdminFlightList() {
             </p>
           ) : (
             <div className="grid gap-16">
+              <div className="flex flex-wrap justify-end gap-11 print:hidden">
+                <button
+                  type="button"
+                  onClick={() =>
+                    downloadCsv(
+                      "danh-sach-chuyen-bay",
+                      ["Chuyến", "Tuyến", "Cất cánh", "Hạ cánh", "Máy bay", "Trạng thái", "Ghế trống"],
+                      flightsRes.data.content.map((f) => [
+                        f.flightNumber,
+                        `${f.departureAirport} -> ${f.arrivalAirport}`,
+                        `${clock(f.departureTime)} ${dmy(f.departureTime)}`,
+                        `${clock(f.arrivalTime)} ${dmy(f.arrivalTime)}`,
+                        f.aircraftModel ?? "",
+                        FLIGHT_STATUS[f.status] ?? f.status,
+                        f.cabins
+                          .map((c) => `${cabinLabel(c.cabinClass)}: ${c.availableSeats}/${c.totalSeats}`)
+                          .join("; "),
+                      ]),
+                    )
+                  }
+                  className={pillLine}
+                >
+                  Xuất CSV
+                </button>
+                <button type="button" onClick={printPage} className={pillLine}>
+                  In kết quả
+                </button>
+              </div>
               <div className={tableBox}>
                 <table
                   aria-label="Danh sách chuyến bay"

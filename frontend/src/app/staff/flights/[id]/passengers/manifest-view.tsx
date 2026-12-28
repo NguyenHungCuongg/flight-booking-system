@@ -2,9 +2,10 @@
 
 import Link from "next/link";
 import { useParams } from "next/navigation";
-import { FormSkeleton, Notice, textLink } from "@/components/form";
+import { FormSkeleton, Notice, pillLine, textLink } from "@/components/form";
 import type { Schemas } from "@/lib/api";
 import { PASSENGER_LABEL, clock, dmy } from "@/lib/booking";
+import { downloadCsv, printPage } from "@/lib/export";
 import { FLIGHT_STATUS, cabinLabel } from "@/lib/staff";
 import { useApi } from "@/lib/use-api";
 import { StaffPage, tableBox, td, th } from "../../../staff-ui";
@@ -52,7 +53,34 @@ export default function ManifestView() {
               Chuyến này chưa có hành khách nào có vé.
             </p>
           ) : (
-            <div className={tableBox}>
+            <>
+              <div className="flex flex-wrap justify-end gap-11 print:hidden">
+                <button
+                  type="button"
+                  onClick={() =>
+                    downloadCsv(
+                      `hanh-khach-${res.data.flight.flightNumber}`,
+                      ["Họ tên", "Loại khách", "Hạng ghế", "Số vé", "Mã đặt chỗ", "SĐT liên hệ", "Email liên hệ"],
+                      res.data.passengers.map((p) => [
+                        `${p.lastName} ${p.firstName}`,
+                        PASSENGER_LABEL[p.type as keyof typeof PASSENGER_LABEL] ?? p.type,
+                        cabinLabel(p.cabinClass),
+                        p.ticketNumber ?? "",
+                        p.bookingCode,
+                        p.contactPhone,
+                        p.contactEmail,
+                      ]),
+                    )
+                  }
+                  className={pillLine}
+                >
+                  Xuất CSV
+                </button>
+                <button type="button" onClick={printPage} className={pillLine}>
+                  In danh sách
+                </button>
+              </div>
+              <div className={tableBox}>
               <table aria-label="Hành khách" className="w-full border-collapse">
                 <thead>
                   <tr>
@@ -96,6 +124,7 @@ export default function ManifestView() {
                 </tbody>
               </table>
             </div>
+            </>
           )}
         </>
       )}

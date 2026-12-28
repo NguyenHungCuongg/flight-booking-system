@@ -4,9 +4,10 @@ import Link from "next/link";
 import StatusBadge from "@/components/status-badge";
 import Form from "next/form";
 import { useSearchParams } from "next/navigation";
-import { FormSkeleton, Notice, SelectField, pillPrimary, textLink } from "@/components/form";
+import { FormSkeleton, Notice, SelectField, pillLine, pillPrimary, textLink } from "@/components/form";
 import type { Schemas } from "@/lib/api";
 import { DIRECTION_LABEL, REFUND_SOURCE, REFUND_STATUS, at } from "@/lib/booking";
+import { downloadCsv, printPage } from "@/lib/export";
 import { listQuery } from "@/lib/staff";
 import { useApi } from "@/lib/use-api";
 import { vnd } from "@/app/flights/itineraries";
@@ -44,7 +45,7 @@ export default function RefundQueue() {
       <Form
         action="/staff/refunds"
         key={params.toString()}
-        className="grid gap-16 sm:grid-cols-[220px_220px_auto] sm:items-end sm:justify-start"
+        className="grid gap-16 sm:grid-cols-[220px_220px_auto] sm:items-end sm:justify-start print:hidden"
       >
         <SelectField
           label="Trạng thái"
@@ -81,6 +82,34 @@ export default function RefundQueue() {
             <p className="text-muted">Không có yêu cầu nào khớp bộ lọc.</p>
           ) : (
             <div className="grid gap-16">
+              <div className="flex flex-wrap justify-end gap-11 print:hidden">
+                <button
+                  type="button"
+                  onClick={() =>
+                    downloadCsv(
+                      "yeu-cau-hoan-ve",
+                      ["Mã yêu cầu", "Mã đặt chỗ", "Chiều", "Nguồn", "Số tiền hoàn (VND)", "Trạng thái", "Gửi lúc"],
+                      res.data.content.map((r) => [
+                        `#${r.id}`,
+                        r.bookingCode,
+                        r.direction && r.direction in DIRECTION_LABEL
+                          ? DIRECTION_LABEL[r.direction as keyof typeof DIRECTION_LABEL]
+                          : r.direction || "Khoản thanh toán thừa",
+                        REFUND_SOURCE[r.source] ?? r.source,
+                        r.refundAmount,
+                        REFUND_STATUS[r.status] ?? r.status,
+                        at(r.createdAt),
+                      ]),
+                    )
+                  }
+                  className={pillLine}
+                >
+                  Xuất CSV
+                </button>
+                <button type="button" onClick={printPage} className={pillLine}>
+                  In kết quả
+                </button>
+              </div>
               <div className={tableBox}>
                 <table
                   aria-label="Hàng đợi yêu cầu hoàn"

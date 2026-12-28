@@ -220,6 +220,47 @@ class EditFlightTest {
 	}
 
 	@Test
+	void scheduleShiftConflictingWithActiveConnectingOrReturnBookingIsRejected() throws Exception {
+		long returnFlightId = createOne(mvc, admin, newFlight(catalog, Map.of("flightNumber", "Q1102",
+				"departureAirport", "QHC", "arrivalAirport", "QHA", "departureTime", "12:00")));
+		long userId = TestUsers.create(jdbc, Role.CUSTOMER, TestUsers.randomEmail());
+		long bookingId = jdbc.sql("""
+				INSERT INTO bookings (code, user_id, status, contact_name, contact_email, contact_phone,
+				                      fare_total, baggage_total, discount_total, total_amount, hold_expires_at)
+				VALUES ('RRRRRR', ?, 'ISSUED', 'KHACH', 'k@test.local', '0900000000',
+				        2000000, 0, 0, 2000000, now())
+				RETURNING id
+				""").param(userId).query(Long.class).single();
+		long outJourney = jdbc.sql("""
+				INSERT INTO booking_journeys (booking_id, direction, airline_code, fare_family_id, fare_family_name,
+				                              cabin_class, carry_on_kg, checked_baggage_kg, refundable, refund_fee,
+				                              changeable, change_fee)
+				VALUES (?, 'OUTBOUND', 'Q1', ?, 'Eco', 'ECONOMY', 7, 0, FALSE, 0, TRUE, 0)
+				RETURNING id
+				""").params(bookingId, catalog.economyFare()).query(Long.class).single();
+		long retJourney = jdbc.sql("""
+				INSERT INTO booking_journeys (booking_id, direction, airline_code, fare_family_id, fare_family_name,
+				                              cabin_class, carry_on_kg, checked_baggage_kg, refundable, refund_fee,
+				                              changeable, change_fee)
+				VALUES (?, 'RETURN', 'Q1', ?, 'Eco', 'ECONOMY', 7, 0, FALSE, 0, TRUE, 0)
+				RETURNING id
+				""").params(bookingId, catalog.economyFare()).query(Long.class).single();
+		jdbc.sql("""
+				INSERT INTO booking_segments (journey_id, flight_id, seq, status, adult_price)
+				VALUES (?, ?, 1, 'ACTIVE', 1000000), (?, ?, 1, 'ACTIVE', 1000000)
+				""").params(outJourney, flightId, retJourney, returnFlightId).update();
+
+		// Dời giờ hạ cánh chiều đi thành 12:30 (+08:00), sau giờ cất cánh chiều về (12:00 +08:00) -> phải chặn.
+		update(flightId, changes(Map.of("departureTime", DAY + "T09:00", "arrivalTime", DAY + "T12:30")))
+			.andExpect(status().isConflict())
+			.andExpect(jsonPath("$.code").value("INVALID_STATE"));
+
+		// Dời trong khoảng an toàn (hạ cánh 10:30 +08:00 < 12:00 +08:00) -> vẫn cho sửa.
+		update(flightId, changes(Map.of("departureTime", DAY + "T07:00", "arrivalTime", DAY + "T10:30")))
+			.andExpect(status().isOk());
+	}
+
+	@Test
 	void deletesFlightWithoutBookings() throws Exception {
 		remove(flightId).andExpect(status().isNoContent());
 

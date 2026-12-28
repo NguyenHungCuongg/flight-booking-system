@@ -4,9 +4,10 @@ import Link from "next/link";
 import StatusBadge from "@/components/status-badge";
 import Form from "next/form";
 import { useSearchParams } from "next/navigation";
-import { Field, FormSkeleton, Notice, SelectField, pillPrimary, textLink } from "@/components/form";
+import { Field, FormSkeleton, Notice, SelectField, pillLine, pillPrimary, textLink } from "@/components/form";
 import type { Schemas } from "@/lib/api";
 import { DIRECTION_LABEL, STATUS_LABEL, at, clock, dmy } from "@/lib/booking";
+import { downloadCsv, printPage } from "@/lib/export";
 import { listQuery } from "@/lib/staff";
 import { useApi } from "@/lib/use-api";
 import { vnd } from "@/app/flights/itineraries";
@@ -38,7 +39,7 @@ export default function BookingSearch() {
       <Form
         action="/staff/bookings"
         key={params.toString()}
-        className="grid gap-16 sm:grid-cols-[minmax(0,1fr)_220px_auto] sm:items-end"
+        className="grid gap-16 sm:grid-cols-[minmax(0,1fr)_220px_auto] sm:items-end print:hidden"
       >
         <Field
           label="Mã đặt chỗ, email hoặc số điện thoại"
@@ -73,7 +74,40 @@ export default function BookingSearch() {
                 : "Chưa có đặt chỗ nào."}
             </p>
           ) : (
-            <div className={tableBox}>
+            <div className="grid gap-16">
+              <div className="flex flex-wrap justify-end gap-11 print:hidden">
+                <button
+                  type="button"
+                  onClick={() =>
+                    downloadCsv(
+                      "tra-cuu-dat-cho",
+                      ["Mã đặt chỗ", "Trạng thái", "Người liên hệ", "Email", "Số điện thoại", "Hành trình", "Tổng tiền (VND)", "Đặt lúc"],
+                      res.data.content.map((b) => [
+                        b.code,
+                        STATUS_LABEL[b.status] ?? b.status,
+                        b.contactName,
+                        b.contactEmail,
+                        b.contactPhone,
+                        b.routes
+                          .map(
+                            (r) =>
+                              `${DIRECTION_LABEL[r.direction]}: ${r.departureAirport} -> ${r.arrivalAirport} (${clock(r.departureTime)} ${dmy(r.departureTime)})`,
+                          )
+                          .join(" | "),
+                        b.totalAmount,
+                        at(b.createdAt),
+                      ]),
+                    )
+                  }
+                  className={pillLine}
+                >
+                  Xuất CSV
+                </button>
+                <button type="button" onClick={printPage} className={pillLine}>
+                  In kết quả
+                </button>
+              </div>
+              <div className={tableBox}>
               <table
                 aria-label="Kết quả tra cứu"
                 className="w-full border-collapse"
@@ -123,6 +157,7 @@ export default function BookingSearch() {
                   ))}
                 </tbody>
               </table>
+            </div>
             </div>
           )}
           <Pager

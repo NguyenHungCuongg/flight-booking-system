@@ -104,6 +104,11 @@ export function Field({
     <div className="grid gap-6">
       <label htmlFor={id} className="text-caption font-semibold text-ink-2">
         {label}
+        {input.required && (
+          <span aria-hidden="true" className="ml-2 text-danger">
+            *
+          </span>
+        )}
       </label>
       <div className={inputBox(!!message)}>
         <input
@@ -168,6 +173,11 @@ export function SelectField({
     <div className="grid gap-6">
       <label htmlFor={id} className="text-caption font-semibold text-ink-2">
         {label}
+        {select.required && (
+          <span aria-hidden="true" className="ml-2 text-danger">
+            *
+          </span>
+        )}
       </label>
       <div className={inputBox(!!message)}>
         <select

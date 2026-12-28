@@ -383,3 +383,14 @@ body {
     }
   }
 }
+
+@media print {
+  body {
+    background: #ffffff !important;
+    color: #0e0f0c !important;
+  }
+  .card {
+    box-shadow: none !important;
+    overflow: visible !important;
+  }
+}

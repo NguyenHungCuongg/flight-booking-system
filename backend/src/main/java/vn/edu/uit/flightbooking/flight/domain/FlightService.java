@@ -191,6 +191,9 @@ public class FlightService {
 		if (!arrival.isAfter(departure)) {
 			throw BusinessException.invalidField("arrivalTime", "Giờ hạ cánh phải sau giờ cất cánh");
 		}
+		if (!departure.equals(current.departureTime()) || !arrival.equals(current.arrivalTime())) {
+			checkExistingBookingSchedule(id, departure, arrival);
+		}
 		checkCabinsAndFares(current.airlineCode(), in.cabins(), in.fares());
 
 		try {
@@ -290,6 +293,49 @@ public class FlightService {
 				throw new BusinessException(ErrorCode.SEAT_COUNT_BELOW_SOLD,
 						"Không bỏ được hạng " + removed + " vì đã có ghế bán ra hoặc đang giữ");
 			}
+		}
+	}
+
+	/**
+	 * Chặn đổi giờ chuyến bay nếu giờ mới làm đảo ngược thứ tự chặng nối chuyến (chặng 1 hạ cánh sau chặng 2 cất cánh)
+	 * hoặc đảo ngược khứ hồi (chiều đi hạ cánh sau chiều về cất cánh) trên đặt chỗ đang hiệu lực.
+	 */
+	private void checkExistingBookingSchedule(long flightId, Instant newDeparture, Instant newArrival) {
+		boolean conflicts = jdbc.sql("""
+				SELECT EXISTS (
+				    SELECT 1
+				    FROM booking_segments s
+				    JOIN booking_segments other ON other.journey_id = s.journey_id
+				        AND other.id <> s.id
+				        AND other.status = s.status
+				        AND (s.status = 'ACTIVE' OR other.reschedule_id = s.reschedule_id)
+				    JOIN flights ofl ON ofl.id = other.flight_id
+				    WHERE s.flight_id = :flightId
+				      AND s.status IN ('ACTIVE', 'PENDING_CHANGE')
+				      AND ((other.seq < s.seq AND ofl.arrival_time >= :newDeparture)
+				           OR (other.seq > s.seq AND ofl.departure_time <= :newArrival))
+				) OR EXISTS (
+				    SELECT 1
+				    FROM booking_segments s
+				    JOIN booking_journeys j ON j.id = s.journey_id AND j.status = 'ACTIVE'
+				    JOIN bookings b ON b.id = j.booking_id AND b.status IN ('PENDING_PAYMENT', 'ISSUED')
+				    JOIN booking_journeys oj ON oj.booking_id = b.id AND oj.id <> j.id AND oj.status = 'ACTIVE'
+				    JOIN booking_segments os ON os.journey_id = oj.id AND os.status = 'ACTIVE'
+				    JOIN flights ofl ON ofl.id = os.flight_id
+				    WHERE s.flight_id = :flightId
+				      AND s.status = 'ACTIVE'
+				      AND ((j.direction = 'OUTBOUND' AND oj.direction = 'RETURN' AND ofl.departure_time <= :newArrival)
+				           OR (j.direction = 'RETURN' AND oj.direction = 'OUTBOUND' AND ofl.arrival_time >= :newDeparture))
+				)
+				""")
+			.param("flightId", flightId)
+			.param("newDeparture", utc(newDeparture))
+			.param("newArrival", utc(newArrival))
+			.query(Boolean.class)
+			.single();
+		if (conflicts) {
+			throw new BusinessException(ErrorCode.INVALID_STATE,
+					"Giờ mới xung đột với hành trình nối chuyến hoặc khứ hồi của đặt chỗ đang có");
 		}
 	}
 

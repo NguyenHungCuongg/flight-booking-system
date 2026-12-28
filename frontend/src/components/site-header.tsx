@@ -53,7 +53,7 @@ export default function SiteHeader({
   const nav = NAV[area];
 
   return (
-    <div className="z-10 border-b border-line bg-paper sm:sticky sm:top-0">
+    <div className="z-10 border-b border-line bg-paper sm:sticky sm:top-0 print:hidden">
       <header className="mx-auto flex max-w-page flex-wrap items-center justify-between gap-16 px-16 py-10 sm:px-38">
         <Brand />
         <div className="flex flex-wrap items-center gap-x-12 gap-y-8">

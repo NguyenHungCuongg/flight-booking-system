@@ -119,6 +119,35 @@ public class AccountService {
 		return user;
 	}
 
+	/** FR-110: Admin sửa thông tin và vai trò của tài khoản; email (định danh đăng nhập) không đổi được. */
+	@Transactional
+	public User updateUser(long adminId, long userId, String fullName, String phone, Role role) {
+		if (adminId == userId && role != Role.ADMIN) {
+			throw new BusinessException(ErrorCode.INVALID_STATE, "Bạn không thể hạ quyền tài khoản của chính mình");
+		}
+		User user = get(userId);
+		user.setFullName(fullName);
+		user.setPhone(phone);
+		user.setRole(role);
+		return user;
+	}
+
+	/** FR-110: xoá hẳn tài khoản chưa phát sinh dữ liệu liên quan; đã có ràng buộc khoá ngoại thì báo RESOURCE_IN_USE. */
+	@Transactional
+	public void deleteUser(long adminId, long userId) {
+		if (adminId == userId) {
+			throw new BusinessException(ErrorCode.INVALID_STATE, "Bạn không thể tự xoá tài khoản của chính mình");
+		}
+		try {
+			users.delete(get(userId));
+			users.flush();
+		}
+		catch (DataIntegrityViolationException e) {
+			throw new BusinessException(ErrorCode.RESOURCE_IN_USE,
+					"Tài khoản đã có dữ liệu liên quan nên không xoá được, hãy khoá tài khoản");
+		}
+	}
+
 	private User create(String email, String password, String fullName, String phone, Role role) {
 		User user = new User();
 		user.setEmail(normalize(email));

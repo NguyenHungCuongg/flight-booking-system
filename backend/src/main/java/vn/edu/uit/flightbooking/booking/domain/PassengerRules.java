@@ -2,7 +2,9 @@ package vn.edu.uit.flightbooking.booking.domain;
 
 import java.time.LocalDate;
 import java.time.Period;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 
 import vn.edu.uit.flightbooking.booking.domain.BookingRequest.PassengerRequest;
 import vn.edu.uit.flightbooking.common.ErrorCode;
@@ -43,6 +45,7 @@ final class PassengerRules {
 	 */
 	static void checkDetails(List<PassengerRequest> passengers, LocalDate firstDeparture, LocalDate lastDeparture,
 			boolean international, FieldErrors errors) {
+		Set<String> passports = new HashSet<>();
 		for (int i = 0; i < passengers.size(); i++) {
 			PassengerRequest p = passengers.get(i);
 			String field = "passengers[%d].".formatted(i);
@@ -52,6 +55,9 @@ final class PassengerRules {
 			else if (typeAt(p.dateOfBirth(), firstDeparture) != p.type()) {
 				errors.add(field + "dateOfBirth", "Theo ngày sinh, hành khách là %s tại ngày bay"
 					.formatted(typeAt(p.dateOfBirth(), firstDeparture).label()));
+			}
+			if (p.passportNumber() != null && !passports.add(p.passportNumber())) {
+				errors.add(field + "passportNumber", "Số hộ chiếu bị trùng với hành khách khác trong cùng đặt chỗ");
 			}
 			if (international) {
 				if (p.nationality() == null) {

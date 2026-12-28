@@ -140,6 +140,22 @@ class FareFamilyControllerTest {
 	}
 
 	@Test
+	void rejectsFeeWhenNotRefundableOrNotChangeable() throws Exception {
+		create("Q1", """
+				{"cabinClass": "ECONOMY", "name": "No Refund With Fee", "carryOnKg": 7, "checkedBaggageKg": 0,
+				 "refundable": false, "refundFee": 200000, "changeable": false, "changeFee": 0, "active": true}
+				""")
+			.andExpect(status().isBadRequest())
+			.andExpect(jsonPath("$.errors[0].field").value("refundFee"));
+		create("Q1", """
+				{"cabinClass": "ECONOMY", "name": "No Change With Fee", "carryOnKg": 7, "checkedBaggageKg": 0,
+				 "refundable": false, "refundFee": 0, "changeable": false, "changeFee": 100000, "active": true}
+				""")
+			.andExpect(status().isBadRequest())
+			.andExpect(jsonPath("$.errors[0].field").value("changeFee"));
+	}
+
+	@Test
 	void rejectsNegativeNumbersAndMissingFields() throws Exception {
 		create("Q1", fare("ECONOMY", "Âm", -1))
 			.andExpect(status().isBadRequest())

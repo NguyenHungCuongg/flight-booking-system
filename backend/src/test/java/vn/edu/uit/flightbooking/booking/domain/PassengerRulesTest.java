@@ -102,4 +102,16 @@ class PassengerRulesTest {
 		details(List.of(passenger(ADULT, ADULT_BORN)), FLIGHT, last, false);
 	}
 
+	@Test
+	void duplicatePassportNumberInSameBookingIsRejected() {
+		LocalDate validExpiry = FLIGHT.plusYears(2);
+		PassengerRequest p1 = new PassengerRequest(ADULT, "NGUYEN", "VAN AN", Gender.MALE, ADULT_BORN, "VN", "C1234567",
+				validExpiry);
+		PassengerRequest p2 = new PassengerRequest(ADULT, "TRAN", "THI BINH", Gender.FEMALE, ADULT_BORN, "VN",
+				"C1234567", validExpiry);
+
+		assertThat(fieldsOf(() -> details(List.of(p1, p2), FLIGHT, FLIGHT, true)))
+			.containsExactly("passengers[1].passportNumber");
+	}
+
 }

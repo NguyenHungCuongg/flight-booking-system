@@ -381,7 +381,7 @@ export default function FlightDetailView() {
                     label={`Giá vé ${f.fareFamilyName} (₫)`}
                     name={`fare_${f.fareFamilyId}`}
                     type="number"
-                    min={0}
+                    min={1}
                     step={10000}
                     required
                     defaultValue={f.price}

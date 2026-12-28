@@ -77,8 +77,14 @@ public class FareFamilyService {
 			.orElseThrow(() -> new BusinessException(ErrorCode.RESOURCE_NOT_FOUND, "Không tìm thấy gói giá"));
 	}
 
-	/** BR-92: trong một hãng, tên gói không trùng nhau. */
+	/** BR-92: trong một hãng, tên gói không trùng nhau; không hoàn/đổi thì phí tương ứng phải bằng 0. */
 	private void apply(FareFamily fareFamily, FareFamilyFields fields) {
+		if (!fields.refundable() && fields.refundFee() > 0) {
+			throw BusinessException.invalidField("refundFee", "Gói không cho hoàn vé thì phí hoàn phải bằng 0");
+		}
+		if (!fields.changeable() && fields.changeFee() > 0) {
+			throw BusinessException.invalidField("changeFee", "Gói không cho đổi chuyến thì phí đổi phải bằng 0");
+		}
 		fareFamilies.findByAirlineCodeAndName(fareFamily.getAirlineCode(), fields.name())
 			.filter(other -> !Objects.equals(other.getId(), fareFamily.getId()))
 			.ifPresent(other -> {

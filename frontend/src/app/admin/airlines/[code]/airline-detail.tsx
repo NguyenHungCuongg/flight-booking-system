@@ -31,6 +31,8 @@ export default function AirlineDetail() {
   const baggageRes = useApi<BaggageOption[]>(`/admin/airlines/${code}/baggage-options`, baggageVersion);
 
   const [fareModal, setFareModal] = useState<{ mode: "create" | "edit"; item?: FareFamily } | null>(null);
+  const [fareRefundable, setFareRefundable] = useState(true);
+  const [fareChangeable, setFareChangeable] = useState(true);
   const [baggageModal, setBaggageModal] = useState<{ mode: "create" | "edit"; item?: BaggageOption } | null>(null);
 
   const [deleteTarget, setDeleteTarget] = useState<{
@@ -48,15 +50,17 @@ export default function AirlineDetail() {
     setLoading(true);
 
     const fd = new FormData(e.currentTarget);
+    const refundable = fd.get("refundable") === "on";
+    const changeable = fd.get("changeable") === "on";
     const body = {
       name: (fd.get("name") as string)?.trim(),
       cabinClass: ((fd.get("cabinClass") as string) || fareModal?.item?.cabinClass) as FareFamily["cabinClass"],
       carryOnKg: Number(fd.get("carryOnKg")),
       checkedBaggageKg: Number(fd.get("checkedBaggageKg")),
-      refundable: fd.get("refundable") === "on",
-      refundFee: Number(fd.get("refundFee") || 0),
-      changeable: fd.get("changeable") === "on",
-      changeFee: Number(fd.get("changeFee") || 0),
+      refundable,
+      refundFee: refundable ? Number(fd.get("refundFee") || 0) : 0,
+      changeable,
+      changeFee: changeable ? Number(fd.get("changeFee") || 0) : 0,
       active: fd.get("active") === "on",
     } satisfies Schemas["FareFamilyFields"];
 
@@ -160,6 +164,8 @@ export default function AirlineDetail() {
           onClick={() => {
             setActionError(null);
             if (tab === "fares") {
+              setFareRefundable(true);
+              setFareChangeable(true);
               setFareModal({ mode: "create" });
             } else {
               setBaggageModal({ mode: "create" });
@@ -231,6 +237,8 @@ export default function AirlineDetail() {
                           type="button"
                           onClick={() => {
                             setActionError(null);
+                            setFareRefundable(f.refundable);
+                            setFareChangeable(f.changeable);
                             setFareModal({ mode: "edit", item: f });
                           }}
                           className={textLink}
@@ -369,7 +377,8 @@ export default function AirlineDetail() {
               <input
                 type="checkbox"
                 name="refundable"
-                defaultChecked={fareModal?.item?.refundable ?? true}
+                checked={fareRefundable}
+                onChange={(e) => setFareRefundable(e.target.checked)}
                 className="size-18"
               />
               Được hoàn vé
@@ -380,7 +389,8 @@ export default function AirlineDetail() {
               type="number"
               min={0}
               step={10000}
-              defaultValue={fareModal?.item?.refundFee ?? 350000}
+              disabled={!fareRefundable}
+              defaultValue={fareRefundable ? (fareModal?.item?.refundFee ?? 350000) : 0}
             />
           </div>
           <div className="grid grid-cols-2 gap-16">
@@ -388,7 +398,8 @@ export default function AirlineDetail() {
               <input
                 type="checkbox"
                 name="changeable"
-                defaultChecked={fareModal?.item?.changeable ?? true}
+                checked={fareChangeable}
+                onChange={(e) => setFareChangeable(e.target.checked)}
                 className="size-18"
               />
               Được đổi chuyến
@@ -399,7 +410,8 @@ export default function AirlineDetail() {
               type="number"
               min={0}
               step={10000}
-              defaultValue={fareModal?.item?.changeFee ?? 350000}
+              disabled={!fareChangeable}
+              defaultValue={fareChangeable ? (fareModal?.item?.changeFee ?? 350000) : 0}
             />
           </div>
           <label className="flex items-center gap-10 text-caption font-bold cursor-pointer border-t border-line pt-16">

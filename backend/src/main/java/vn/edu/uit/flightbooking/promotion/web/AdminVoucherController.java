@@ -7,6 +7,7 @@ import java.util.List;
 import jakarta.validation.Valid;
 
 import org.springframework.http.HttpStatus;
+import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -21,7 +22,7 @@ import vn.edu.uit.flightbooking.promotion.domain.Voucher;
 import vn.edu.uit.flightbooking.promotion.domain.VoucherFields;
 import vn.edu.uit.flightbooking.promotion.domain.VoucherService;
 
-/** Màn hình A-07 (FR-100). Không có DELETE: voucher chỉ ngừng kích hoạt. */
+/** Màn hình A-07 (FR-100): danh sách, thêm, sửa, xoá voucher (chặn xoá nếu đã có booking dùng). */
 @RestController
 @RequestMapping("/api/admin/vouchers")
 class AdminVoucherController {
@@ -62,6 +63,12 @@ class AdminVoucherController {
 	@PutMapping("/{id}")
 	VoucherResponse updateVoucher(@PathVariable long id, @Valid @RequestBody VoucherFields body) {
 		return VoucherResponse.of(vouchers.update(id, body));
+	}
+
+	@DeleteMapping("/{id}")
+	@ResponseStatus(HttpStatus.NO_CONTENT)
+	void deleteVoucher(@PathVariable long id) {
+		vouchers.delete(id);
 	}
 
 }

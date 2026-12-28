@@ -61,7 +61,7 @@ export function Pager({
   return (
     <nav
       aria-label="Phân trang"
-      className="flex flex-wrap items-center gap-16 text-caption"
+      className="flex flex-wrap items-center gap-16 text-caption print:hidden"
     >
       <label className="flex items-center gap-8 text-muted">
         Số dòng mỗi trang

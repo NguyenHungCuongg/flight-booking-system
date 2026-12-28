@@ -11,10 +11,12 @@ import org.springframework.data.web.PageableDefault;
 import org.springframework.data.web.PagedModel;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
@@ -33,6 +35,10 @@ class AdminUserController {
 
 	record CreateUserRequest(@NotBlank @Email @Size(max = 255) String email, @Password String password,
 			@NotBlank @Size(max = 100) String fullName, @NotBlank @Size(max = 20) String phone, @NotNull Role role) {
+	}
+
+	record UpdateUserRequest(@NotBlank @Size(max = 100) String fullName, @NotBlank @Size(max = 20) String phone,
+			@NotNull Role role) {
 	}
 
 	record UpdateStatusRequest(@NotNull UserStatus status) {
@@ -61,6 +67,18 @@ class AdminUserController {
 	UserResponse updateStatus(@PathVariable long id, @Valid @RequestBody UpdateStatusRequest body,
 			@AuthenticationPrincipal CurrentUser me) {
 		return UserResponse.of(accounts.setStatus(me.id(), id, body.status()));
+	}
+
+	@PutMapping("/{id}")
+	UserResponse update(@PathVariable long id, @Valid @RequestBody UpdateUserRequest body,
+			@AuthenticationPrincipal CurrentUser me) {
+		return UserResponse.of(accounts.updateUser(me.id(), id, body.fullName(), body.phone(), body.role()));
+	}
+
+	@DeleteMapping("/{id}")
+	@ResponseStatus(HttpStatus.NO_CONTENT)
+	void delete(@PathVariable long id, @AuthenticationPrincipal CurrentUser me) {
+		accounts.deleteUser(me.id(), id);
 	}
 
 }

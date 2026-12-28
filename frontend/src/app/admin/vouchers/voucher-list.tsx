@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, type FormEvent } from "react";
-import { AdminModal, AdminPage, tableBox, td, th } from "../admin-ui";
+import { AdminModal, AdminPage, ConfirmModal, tableBox, td, th } from "../admin-ui";
 import { Field, FormSkeleton, Notice, SelectField, pillPrimary, pillLine, textLink } from "@/components/form";
 import { apiFetch, type ApiError, type Schemas } from "@/lib/api";
 import { vnd } from "@/app/flights/itineraries";
@@ -19,6 +19,8 @@ export default function VoucherList() {
     mode: "create" | "edit";
     voucher?: Voucher;
   } | null>(null);
+  const [discountType, setDiscountType] = useState<"PERCENT" | "FIXED">("PERCENT");
+  const [deleteTarget, setDeleteTarget] = useState<Voucher | null>(null);
 
   const [actionError, setActionError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
@@ -28,26 +30,31 @@ export default function VoucherList() {
   const handleSave = async (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     setActionError(null);
-    setLoading(true);
 
     const fd = new FormData(e.currentTarget);
     const code = (fd.get("code") as string)?.toUpperCase().trim() || modalState?.voucher?.code;
-    const discountType = fd.get("discountType") as "PERCENT" | "FIXED";
+    const type = fd.get("discountType") as "PERCENT" | "FIXED";
     const discountValue = Number(fd.get("discountValue"));
     const maxDiscountRaw = fd.get("maxDiscount");
-    const maxDiscount = maxDiscountRaw ? Number(maxDiscountRaw) : undefined;
+    const maxDiscount = type === "PERCENT" && maxDiscountRaw ? Number(maxDiscountRaw) : undefined;
     const minOrderAmount = Number(fd.get("minOrderAmount") || 0);
     const usageLimitRaw = fd.get("usageLimit");
     const usageLimit = usageLimitRaw ? Number(usageLimitRaw) : undefined;
+    const rawFrom = String(fd.get("validFrom") ?? "");
+    const rawTo = String(fd.get("validTo") ?? "");
+    if (rawFrom && rawTo && rawTo <= rawFrom) {
+      setActionError("Thời điểm kết thúc phải sau thời điểm bắt đầu.");
+      return;
+    }
     // Ô datetime-local nhập giờ Việt Nam (API trả và nhận voucher theo +07:00).
-    const validFrom = `${fd.get("validFrom")}:00+07:00`;
-    const validTo = `${fd.get("validTo")}:00+07:00`;
+    const validFrom = `${rawFrom}:00+07:00`;
+    const validTo = `${rawTo}:00+07:00`;
     const active = fd.get("active") === "on";
 
     const payload: Schemas["VoucherFields"] = {
       code: code ?? "",
       description: (fd.get("description") as string)?.trim(),
-      discountType,
+      discountType: type,
       discountValue,
       maxDiscount,
       minOrderAmount,
@@ -57,6 +64,7 @@ export default function VoucherList() {
       active,
     };
 
+    setLoading(true);
     try {
       if (modalState?.mode === "create") {
         await apiFetch("/admin/vouchers", {
@@ -78,6 +86,31 @@ export default function VoucherList() {
     }
   };
 
+  const handleDelete = async () => {
+    if (!deleteTarget) return;
+    setActionError(null);
+    setLoading(true);
+    try {
+      await apiFetch(`/admin/vouchers/${deleteTarget.id}`, {
+        method: "DELETE",
+      });
+      setDeleteTarget(null);
+      reload();
+    } catch (err: unknown) {
+      const apiErr = err as ApiError;
+      if (apiErr.code === "RESOURCE_IN_USE") {
+        setActionError(
+          `Voucher ${deleteTarget.code} đã được sử dụng trong đặt chỗ nên không thể xoá. Hãy chọn Sửa và tắt kích hoạt.`,
+        );
+      } else {
+        setActionError(errorText(apiErr) || "Không thể xoá voucher.");
+      }
+      setDeleteTarget(null);
+    } finally {
+      setLoading(false);
+    }
+  };
+
   return (
     <AdminPage>
       <div className="flex flex-wrap items-center justify-between gap-16">
@@ -91,6 +124,7 @@ export default function VoucherList() {
           type="button"
           onClick={() => {
             setActionError(null);
+            setDiscountType("PERCENT");
             setModalState({ mode: "create" });
           }}
           className={pillPrimary}
@@ -144,16 +178,27 @@ export default function VoucherList() {
                       <span className="text-muted">Đã tắt</span>
                     )}
                   </td>
-                  <td className={td}>
+                  <td className={`${td} space-x-16 whitespace-nowrap`}>
                     <button
                       type="button"
                       onClick={() => {
                         setActionError(null);
+                        setDiscountType(v.discountType);
                         setModalState({ mode: "edit", voucher: v });
                       }}
                       className={textLink}
                     >
                       Sửa
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setActionError(null);
+                        setDeleteTarget(v);
+                      }}
+                      className={`${textLink} text-muted hover:text-ink`}
+                    >
+                      Xoá
                     </button>
                   </td>
                 </tr>
@@ -198,7 +243,9 @@ export default function VoucherList() {
             <SelectField
               label="Loại giảm giá"
               name="discountType"
-              defaultValue={modalState?.voucher?.discountType ?? "PERCENT"}
+              required
+              value={discountType}
+              onChange={(e) => setDiscountType(e.target.value as "PERCENT" | "FIXED")}
             >
               <option value="PERCENT">{VOUCHER_TYPE_LABEL.PERCENT}</option>
               <option value="FIXED">{VOUCHER_TYPE_LABEL.FIXED}</option>
@@ -208,8 +255,14 @@ export default function VoucherList() {
               name="discountValue"
               type="number"
               min={1}
+              max={discountType === "PERCENT" ? 100 : undefined}
               required
               defaultValue={modalState?.voucher?.discountValue ?? 10}
+              invalidMessage={
+                discountType === "PERCENT"
+                  ? "Phần trăm giảm từ 1 đến 100"
+                  : "Giá trị giảm phải lớn hơn 0"
+              }
             />
           </div>
 
@@ -219,8 +272,13 @@ export default function VoucherList() {
               name="maxDiscount"
               type="number"
               min={1}
+              disabled={discountType === "FIXED"}
               defaultValue={modalState?.voucher?.maxDiscount ?? ""}
-              placeholder="Để trống nếu không giới hạn"
+              placeholder={
+                discountType === "FIXED"
+                  ? "Chỉ áp dụng cho giảm theo %"
+                  : "Để trống nếu không giới hạn"
+              }
             />
             <Field
               label="Đơn hàng tối thiểu (₫)"
@@ -277,6 +335,16 @@ export default function VoucherList() {
           </div>
         </form>
       </AdminModal>
+
+      <ConfirmModal
+        title={`Xoá voucher ${deleteTarget?.code}?`}
+        message={`Bạn có chắc muốn xoá voucher ${deleteTarget?.code}? Nếu voucher đã được dùng trong đặt chỗ, hệ thống sẽ từ chối và yêu cầu tắt kích hoạt.`}
+        confirmLabel="Xoá voucher"
+        isOpen={deleteTarget !== null}
+        isLoading={loading}
+        onConfirm={handleDelete}
+        onClose={() => setDeleteTarget(null)}
+      />
     </AdminPage>
   );
 }

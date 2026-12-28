@@ -3,6 +3,7 @@ package vn.edu.uit.flightbooking.promotion.web;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.contains;
 import static org.hamcrest.Matchers.nullValue;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
@@ -217,6 +218,37 @@ class AdminVoucherControllerTest {
 	void unknownVoucherIsNotFound() throws Exception {
 		update(999_999, json()).andExpect(status().isNotFound())
 			.andExpect(jsonPath("$.code").value("RESOURCE_NOT_FOUND"));
+	}
+
+	@Test
+	void deletesUnusedVoucherAndRejectsUnknown() throws Exception {
+		String created = create(json("code", "QVDEL")).andExpect(status().isCreated())
+			.andReturn()
+			.getResponse()
+			.getContentAsString();
+		long id = ((Number) JsonPath.read(created, "$.id")).longValue();
+
+		mvc.perform(delete("/api/admin/vouchers/{id}", id).with(csrf(mvc)).session(admin))
+			.andExpect(status().isNoContent());
+		mvc.perform(delete("/api/admin/vouchers/{id}", id).with(csrf(mvc)).session(admin))
+			.andExpect(status().isNotFound())
+			.andExpect(jsonPath("$.code").value("RESOURCE_NOT_FOUND"));
+	}
+
+	@Test
+	void voucherUsedByBookingCannotBeDeleted() throws Exception {
+		long voucherId = TestVouchers.insert(jdbc, "QVINUSE", Map.of());
+		long userId = TestUsers.create(jdbc, Role.CUSTOMER, TestUsers.randomEmail());
+		jdbc.sql("""
+				INSERT INTO bookings (code, user_id, status, contact_name, contact_email, contact_phone, voucher_id,
+				                      fare_total, baggage_total, discount_total, total_amount, hold_expires_at)
+				VALUES ('VVVVVV', ?, 'ISSUED', 'KHACH', 'k@test.local', '0900000000', ?,
+				        1000000, 0, 100000, 900000, now())
+				""").params(userId, voucherId).update();
+
+		mvc.perform(delete("/api/admin/vouchers/{id}", voucherId).with(csrf(mvc)).session(admin))
+			.andExpect(status().isConflict())
+			.andExpect(jsonPath("$.code").value("RESOURCE_IN_USE"));
 	}
 
 	@Test

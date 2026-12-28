@@ -2,10 +2,11 @@
 
 import { useState, useSyncExternalStore } from "react";
 import { AdminPage, AdminTabs, tableBox, td, th } from "../admin-ui";
-import { Field, FormSkeleton, Notice, SelectField } from "@/components/form";
+import { Field, FormSkeleton, Notice, SelectField, pillLine } from "@/components/form";
 import { vnd } from "@/app/flights/itineraries";
 import { type Schemas } from "@/lib/api";
 import { clock, dmy } from "@/lib/booking";
+import { downloadCsv, printPage } from "@/lib/export";
 import { useApi } from "@/lib/use-api";
 
 type CashFlow = Schemas["CashFlowReport"];
@@ -145,6 +146,8 @@ export default function ReportsView() {
         <ReportBody
           tab={tab}
           path={path}
+          from={from}
+          to={to}
           cashGroupBy={cashGroupBy}
           salesGroupBy={salesGroupBy}
         />
@@ -158,11 +161,15 @@ export default function ReportsView() {
 function ReportBody({
   tab,
   path,
+  from,
+  to,
   cashGroupBy,
   salesGroupBy,
 }: {
   tab: Tab;
   path: string;
+  from: string;
+  to: string;
   cashGroupBy: CashGroupBy;
   salesGroupBy: SalesGroupBy;
 }) {
@@ -173,8 +180,30 @@ function ReportBody({
   // useApi trả kết quả theo đúng path hiện tại, nên kiểu dữ liệu khớp với tab đang mở.
   if (tab === "cash-flow") {
     const data = res.data as CashFlow;
+    const exportCsv = () =>
+      downloadCsv(
+        `bao-cao-dong-tien_${from}_${to}`,
+        ["Thời kỳ", "Tiền thu (VND)", "Tiền hoàn (VND)", "Doanh thu ròng (VND)"],
+        [
+          ...data.items.map((item) => [
+            periodLabel(item.period, cashGroupBy),
+            item.charged,
+            item.refunded,
+            item.net,
+          ]),
+          ["Tổng cộng", data.totalCharged, data.totalRefunded, data.netRevenue],
+        ],
+      );
     return (
       <div className="grid gap-16">
+        <div className="flex flex-wrap justify-end gap-11 print:hidden">
+          <button type="button" onClick={exportCsv} className={pillLine}>
+            Xuất CSV
+          </button>
+          <button type="button" onClick={printPage} className={pillLine}>
+            In báo cáo
+          </button>
+        </div>
         <div className="grid gap-16 sm:grid-cols-3">
           <div className="card p-16">
             <span className="text-caption text-muted">Tổng thu (Charged)</span>
@@ -233,8 +262,35 @@ function ReportBody({
 
   if (tab === "sales") {
     const data = res.data as Sales;
+    const exportCsv = () =>
+      downloadCsv(
+        `bao-cao-doanh-so_${from}_${to}`,
+        [
+          salesGroupBy === "AIRLINE" ? "Hãng hàng không" : "Tuyến bay",
+          "Số lượng vé",
+          "Doanh thu vé (VND)",
+        ],
+        [
+          ...data.items.map((item) => [
+            salesGroupBy === "ROUTE"
+              ? item.groupName
+              : `${item.groupKey} - ${item.groupName}`,
+            item.ticketCount,
+            item.revenue,
+          ]),
+          ["Tổng cộng", data.totalTickets, data.totalRevenue],
+        ],
+      );
     return (
       <div className="grid gap-16">
+        <div className="flex flex-wrap justify-end gap-11 print:hidden">
+          <button type="button" onClick={exportCsv} className={pillLine}>
+            Xuất CSV
+          </button>
+          <button type="button" onClick={printPage} className={pillLine}>
+            In báo cáo
+          </button>
+        </div>
         <div className="grid gap-16 sm:grid-cols-2">
           <div className="card p-16">
             <span className="text-caption text-muted">
@@ -287,8 +343,36 @@ function ReportBody({
   }
 
   const data = res.data as LoadFactor;
+  const exportCsv = () =>
+    downloadCsv(
+      `bao-cao-lap-day_${from}_${to}`,
+      [
+        "Chuyến",
+        "Tuyến bay",
+        "Cất cánh (giờ Việt Nam)",
+        "Tổng ghế",
+        "Ghế đã lấp",
+        "Tỉ lệ lấp đầy (%)",
+      ],
+      data.items.map((item) => [
+        item.flightNumber,
+        `${item.departureAirport} -> ${item.arrivalAirport}`,
+        `${dmy(item.departureTime)} ${clock(item.departureTime)}`,
+        item.totalSeats,
+        item.occupiedSeats,
+        item.loadFactorPercent.toFixed(1),
+      ]),
+    );
   return (
     <div className="grid gap-16">
+      <div className="flex flex-wrap justify-end gap-11 print:hidden">
+        <button type="button" onClick={exportCsv} className={pillLine}>
+          Xuất CSV
+        </button>
+        <button type="button" onClick={printPage} className={pillLine}>
+          In báo cáo
+        </button>
+      </div>
       <div className="card p-16">
         <span className="text-caption text-muted">
           Tỉ lệ lấp đầy bình quân toàn bộ chuyến

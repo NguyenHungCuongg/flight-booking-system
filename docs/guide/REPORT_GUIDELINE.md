@@ -153,7 +153,7 @@ _5.2. Danh sách các màn hình_
 _5.3. Mô tả các màn hình_
 
 - 5.3.1. Màn hình A:
-  - a. Giao diện: `![Hình 5.x: Màn hình <Tên màn hình>](images/<tên-file>.png)` *(Agent tự chụp bằng `playwright-cli` theo `report/SCREENSHOTS.md`; chỉ dùng placeholder `[👉 CHÚ Ý: ...]` nếu không chạy được ứng dụng)*
+  - a. Giao diện: `![Hình 5.x: Màn hình <Tên màn hình>](images/<tên-file>.png)` _(Agent tự chụp bằng `playwright-cli` theo `report/SCREENSHOTS.md`; chỉ dùng placeholder `[👉 CHÚ Ý: ...]` nếu không chạy được ứng dụng)_
   - b. Mô tả các đối tượng trên màn hình:
 
 | STT | Tên | Kiểu | Ràng buộc | Chức năng |
@@ -161,7 +161,7 @@ _5.3. Mô tả các màn hình_
 | 1   |     |      |           |           |
 | 2   |     |      |           |           |
 
-  - c. Danh sách biến cố và xử lý tương ứng trên màn hình:
+- c. Danh sách biến cố và xử lý tương ứng trên màn hình:
 
 | STT | Biến cố | Xử lý |
 | --- | ------- | ----- |

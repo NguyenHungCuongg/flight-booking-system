@@ -51,7 +51,9 @@ export default function UserList() {
   );
 
   const [createOpen, setCreateOpen] = useState(false);
+  const [editTarget, setEditTarget] = useState<UserAdmin | null>(null);
   const [toggleTarget, setToggleTarget] = useState<UserAdmin | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<UserAdmin | null>(null);
 
   const [actionError, setActionError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
@@ -114,6 +116,54 @@ export default function UserList() {
     }
   };
 
+  const handleUpdate = async (e: FormEvent<HTMLFormElement>) => {
+    e.preventDefault();
+    if (!editTarget) return;
+    setActionError(null);
+    setLoading(true);
+
+    const fd = new FormData(e.currentTarget);
+    const fullName = (fd.get("fullName") as string)?.trim();
+    const phone = (fd.get("phone") as string)?.trim();
+    const role = fd.get("role") as UserAdmin["role"];
+
+    try {
+      await apiFetch(`/admin/users/${editTarget.id}`, {
+        method: "PUT",
+        body: { fullName, phone, role },
+      });
+      setEditTarget(null);
+      reload();
+    } catch (err: unknown) {
+      setActionError(errorText(err as ApiError) || "Không thể cập nhật tài khoản.");
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleDelete = async () => {
+    if (!deleteTarget) return;
+    setActionError(null);
+    setLoading(true);
+    try {
+      await apiFetch(`/admin/users/${deleteTarget.id}`, { method: "DELETE" });
+      setDeleteTarget(null);
+      reload();
+    } catch (err: unknown) {
+      const apiErr = err as ApiError;
+      if (apiErr.code === "RESOURCE_IN_USE") {
+        setActionError(
+          `Tài khoản ${deleteTarget.email} đã có dữ liệu liên quan nên không thể xoá. Hãy sử dụng thao tác Khoá tài khoản.`,
+        );
+      } else {
+        setActionError(errorText(apiErr) || "Không thể xoá tài khoản.");
+      }
+      setDeleteTarget(null);
+    } finally {
+      setLoading(false);
+    }
+  };
+
   return (
     <AdminPage>
       <div className="flex flex-wrap items-center justify-between gap-16">
@@ -136,7 +186,7 @@ export default function UserList() {
         </button>
       </div>
 
-      {actionError && !createOpen && <Notice>{actionError}</Notice>}
+      {actionError && !createOpen && !editTarget && <Notice>{actionError}</Notice>}
 
       <Form
         action="/admin/users"
@@ -206,7 +256,7 @@ export default function UserList() {
                             </span>
                           )}
                         </td>
-                        <td className={td}>
+                        <td className={`${td} space-x-16 whitespace-nowrap`}>
                           {isMe ? (
                             <span
                               className="text-muted text-caption"
@@ -215,18 +265,40 @@ export default function UserList() {
                               (Chính bạn)
                             </span>
                           ) : (
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setActionError(null);
-                                setToggleTarget(u);
-                              }}
-                              className={textLink}
-                            >
-                              {u.status === "ACTIVE"
-                                ? "Khoá tài khoản"
-                                : "Mở khoá"}
-                            </button>
+                            <>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setActionError(null);
+                                  setEditTarget(u);
+                                }}
+                                className={textLink}
+                              >
+                                Sửa
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setActionError(null);
+                                  setToggleTarget(u);
+                                }}
+                                className={textLink}
+                              >
+                                {u.status === "ACTIVE"
+                                  ? "Khoá tài khoản"
+                                  : "Mở khoá"}
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setActionError(null);
+                                  setDeleteTarget(u);
+                                }}
+                                className={`${textLink} text-muted hover:text-ink`}
+                              >
+                                Xoá
+                              </button>
+                            </>
                           )}
                         </td>
                       </tr>
@@ -306,6 +378,70 @@ export default function UserList() {
           </div>
         </form>
       </AdminModal>
+
+      {/* Modal Sửa tài khoản */}
+      <AdminModal
+        title={`Sửa tài khoản ${editTarget?.email ?? ""}`}
+        isOpen={editTarget !== null}
+        onClose={() => setEditTarget(null)}
+      >
+        <form onSubmit={handleUpdate} className="grid gap-16">
+          {actionError && <Notice>{actionError}</Notice>}
+          <div className="grid gap-4">
+            <span className="text-caption font-bold">Email đăng nhập (không thể đổi)</span>
+            <p className="font-mono text-caption text-muted">{editTarget?.email}</p>
+          </div>
+          <Field
+            label="Họ và tên"
+            name="fullName"
+            required
+            defaultValue={editTarget?.fullName ?? ""}
+          />
+          <div className="grid grid-cols-2 gap-16">
+            <Field
+              label="Số điện thoại"
+              name="phone"
+              type="tel"
+              required
+              defaultValue={editTarget?.phone ?? ""}
+            />
+            <SelectField
+              label="Vai trò"
+              name="role"
+              required
+              defaultValue={editTarget?.role ?? "CUSTOMER"}
+            >
+              <option value="CUSTOMER">Khách hàng (CUSTOMER)</option>
+              <option value="STAFF">Nhân viên (STAFF)</option>
+              <option value="ADMIN">Quản trị viên (ADMIN)</option>
+            </SelectField>
+          </div>
+          <div className="flex justify-end gap-11 mt-11">
+            <button
+              type="button"
+              onClick={() => setEditTarget(null)}
+              className={pillLine}
+              disabled={loading}
+            >
+              Huỷ
+            </button>
+            <button type="submit" className={pillPrimary} disabled={loading}>
+              {loading ? "Đang lưu..." : "Lưu thay đổi"}
+            </button>
+          </div>
+        </form>
+      </AdminModal>
+
+      {/* Confirm Modal Xoá tài khoản */}
+      <ConfirmModal
+        title={`Xoá tài khoản ${deleteTarget?.email}?`}
+        message={`Bạn có chắc muốn xoá vĩnh viễn tài khoản ${deleteTarget?.fullName} (${deleteTarget?.email})? Nếu tài khoản đã có đặt chỗ hoặc dữ liệu liên quan, hệ thống sẽ từ chối và yêu cầu khoá tài khoản.`}
+        confirmLabel="Xoá tài khoản"
+        isOpen={deleteTarget !== null}
+        isLoading={loading}
+        onConfirm={handleDelete}
+        onClose={() => setDeleteTarget(null)}
+      />
 
       {/* Confirm Modal Khoá/Mở khoá */}
       <ConfirmModal
