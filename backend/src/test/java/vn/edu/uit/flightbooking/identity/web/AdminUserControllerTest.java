@@ -33,6 +33,10 @@ class AdminUserControllerTest {
 	@Autowired
 	JdbcClient jdbc;
 
+	long roleId(String code) {
+		return jdbc.sql("SELECT id FROM roles WHERE code = ?").param(code).query(Long.class).single();
+	}
+
 	ResultActions setStatus(MockHttpSession admin, long userId, String status) throws Exception {
 		return mvc.perform(patch("/api/admin/users/{id}/status", userId).with(csrf(mvc)).session(admin)
 			.contentType(MediaType.APPLICATION_JSON)
@@ -46,11 +50,13 @@ class AdminUserControllerTest {
 		var admin = TestUsers.loggedIn(mvc, jdbc, Role.ADMIN);
 		long staffId = TestUsers.create(jdbc, Role.STAFF, "ops.search@test.local");
 		TestUsers.create(jdbc, Role.CUSTOMER, "customer.search@test.local");
+		long staffRoleId = roleId("STAFF");
 
 		mvc.perform(get("/api/admin/users").param("q", "SEARCH@test").session(admin.session()))
 			.andExpect(status().isOk())
 			.andExpect(jsonPath("$.page.totalElements").value(2));
-		mvc.perform(get("/api/admin/users").param("q", "search@").param("role", "STAFF").session(admin.session()))
+		mvc.perform(get("/api/admin/users").param("q", "search@").param("roleId", String.valueOf(staffRoleId))
+				.session(admin.session()))
 			.andExpect(jsonPath("$.content[*].id", contains((int) staffId)))
 			.andExpect(jsonPath("$.page.totalElements").value(1));
 		mvc.perform(get("/api/admin/users").param("q", "search@").param("size", "1").param("sort", "khong_co")
@@ -63,16 +69,17 @@ class AdminUserControllerTest {
 	@Test
 	void createsStaffWhoCanLogIn() throws Exception {
 		var admin = TestUsers.loggedIn(mvc, jdbc, Role.ADMIN);
+		long staffRoleId = roleId("STAFF");
 
 		mvc.perform(post("/api/admin/users").with(csrf(mvc)).session(admin.session())
 			.contentType(MediaType.APPLICATION_JSON)
 			.content("""
 					{"email": "New.Staff@test.local", "password": "BanDau123", "fullName": "Nhân Viên Mới",
-					 "phone": "0911111111", "role": "STAFF"}
-					"""))
+					 "phone": "0911111111", "roleId": %d}
+					""".formatted(staffRoleId)))
 			.andExpect(status().isCreated())
 			.andExpect(jsonPath("$.email").value("new.staff@test.local"))
-			.andExpect(jsonPath("$.role").value("STAFF"));
+			.andExpect(jsonPath("$.roleCode").value("STAFF"));
 
 		TestUsers.login(mvc, "new.staff@test.local", "BanDau123");
 	}
@@ -80,16 +87,17 @@ class AdminUserControllerTest {
 	@Test
 	void cannotCreateCustomerAccounts() throws Exception {
 		var admin = TestUsers.loggedIn(mvc, jdbc, Role.ADMIN);
+		long customerRoleId = roleId("CUSTOMER");
 
 		mvc.perform(post("/api/admin/users").with(csrf(mvc)).session(admin.session())
 			.contentType(MediaType.APPLICATION_JSON)
 			.content("""
 					{"email": "c@test.local", "password": "BanDau123", "fullName": "Khách",
-					 "phone": "0911111111", "role": "CUSTOMER"}
-					"""))
+					 "phone": "0911111111", "roleId": %d}
+					""".formatted(customerRoleId)))
 			.andExpect(status().isBadRequest())
 			.andExpect(jsonPath("$.code").value("VALIDATION_FAILED"))
-			.andExpect(jsonPath("$.errors[0].field").value("role"));
+			.andExpect(jsonPath("$.errors[0].field").value("roleId"));
 	}
 
 	@Test
@@ -125,23 +133,25 @@ class AdminUserControllerTest {
 	void adminUpdatesAndDeletesUnusedUserAndCannotSelfDemoteOrSelfDelete() throws Exception {
 		var admin = TestUsers.loggedIn(mvc, jdbc, Role.ADMIN);
 		long staffId = TestUsers.create(jdbc, Role.STAFF, "edit.me@test.local");
+		long adminRoleId = roleId("ADMIN");
+		long staffRoleId = roleId("STAFF");
 
 		mvc.perform(put("/api/admin/users/{id}", staffId).with(csrf(mvc)).session(admin.session())
 			.contentType(MediaType.APPLICATION_JSON)
 			.content("""
-					{"fullName": "Tên Đã Sửa", "phone": "0988888888", "role": "ADMIN"}
-					"""))
+					{"fullName": "Tên Đã Sửa", "phone": "0988888888", "roleId": %d}
+					""".formatted(adminRoleId)))
 			.andExpect(status().isOk())
 			.andExpect(jsonPath("$.fullName").value("Tên Đã Sửa"))
 			.andExpect(jsonPath("$.phone").value("0988888888"))
-			.andExpect(jsonPath("$.role").value("ADMIN"))
+			.andExpect(jsonPath("$.roleCode").value("ADMIN"))
 			.andExpect(jsonPath("$.email").value("edit.me@test.local"));
 
 		mvc.perform(put("/api/admin/users/{id}", admin.id()).with(csrf(mvc)).session(admin.session())
 			.contentType(MediaType.APPLICATION_JSON)
 			.content("""
-					{"fullName": "Admin", "phone": "0900000001", "role": "STAFF"}
-					"""))
+					{"fullName": "Admin", "phone": "0900000001", "roleId": %d}
+					""".formatted(staffRoleId)))
 			.andExpect(status().isConflict())
 			.andExpect(jsonPath("$.code").value("INVALID_STATE"));
 

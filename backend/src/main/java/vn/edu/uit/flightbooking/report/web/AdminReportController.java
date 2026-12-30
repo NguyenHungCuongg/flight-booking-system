@@ -8,6 +8,8 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
+import vn.edu.uit.flightbooking.common.PermissionCode;
+import vn.edu.uit.flightbooking.common.RequirePermission;
 import vn.edu.uit.flightbooking.report.domain.CashFlowGroupBy;
 import vn.edu.uit.flightbooking.report.domain.CashFlowReport;
 import vn.edu.uit.flightbooking.report.domain.LoadFactorReport;
@@ -17,10 +19,10 @@ import vn.edu.uit.flightbooking.report.domain.SalesReport;
 
 /**
  * Màn hình A-10 Báo cáo (FR-120–122, BR-110–112).
- * Phân quyền: ROLE_ADMIN qua SecurityConfig ("/api/admin/**").
  */
 @RestController
 @RequestMapping("/api/admin/reports")
+@RequirePermission(PermissionCode.REPORT_VIEW)
 class AdminReportController {
 
 	private final ReportService reports;

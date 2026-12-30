@@ -17,6 +17,8 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 
+import vn.edu.uit.flightbooking.common.PermissionCode;
+import vn.edu.uit.flightbooking.common.RequirePermission;
 import vn.edu.uit.flightbooking.promotion.domain.DiscountType;
 import vn.edu.uit.flightbooking.promotion.domain.Voucher;
 import vn.edu.uit.flightbooking.promotion.domain.VoucherFields;
@@ -25,6 +27,7 @@ import vn.edu.uit.flightbooking.promotion.domain.VoucherService;
 /** Màn hình A-07 (FR-100): danh sách, thêm, sửa, xoá voucher (chặn xoá nếu đã có booking dùng). */
 @RestController
 @RequestMapping("/api/admin/vouchers")
+@RequirePermission(PermissionCode.VOUCHER_MANAGE)
 class AdminVoucherController {
 
 	private static final ZoneId VIETNAM = ZoneId.of("Asia/Ho_Chi_Minh");

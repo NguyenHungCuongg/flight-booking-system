@@ -23,9 +23,9 @@ class SeedAccountsTest {
 
 	@Test
 	void demoAccountsLogInWithDocumentedPassword() throws Exception {
-		for (String role : new String[] { "admin", "staff", "customer" }) {
+		for (String role : new String[] { "admin", "staff", "customer", "accountant" }) {
 			var session = TestUsers.login(mvc, role + "@demo.local", "Demo@1234");
-			mvc.perform(get("/api/me").session(session)).andExpect(jsonPath("$.role").value(role.toUpperCase()));
+			mvc.perform(get("/api/me").session(session)).andExpect(jsonPath("$.roleCode").value(role.toUpperCase()));
 		}
 	}
 

@@ -35,7 +35,8 @@ class MeControllerTest {
 			.andExpect(status().isOk())
 			.andExpect(jsonPath("$.id").value(staff.id()))
 			.andExpect(jsonPath("$.email").value(staff.email()))
-			.andExpect(jsonPath("$.role").value("STAFF"));
+			.andExpect(jsonPath("$.roleCode").value("STAFF"))
+			.andExpect(jsonPath("$.customer").value(false));
 	}
 
 	@Test

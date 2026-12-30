@@ -27,6 +27,8 @@ import org.springframework.web.bind.annotation.RestController;
 import vn.edu.uit.flightbooking.common.CurrentUser;
 import vn.edu.uit.flightbooking.identity.domain.AccountService;
 import vn.edu.uit.flightbooking.identity.domain.PasswordResetService;
+import vn.edu.uit.flightbooking.identity.domain.PermissionService;
+import vn.edu.uit.flightbooking.identity.domain.RoleEntity;
 import vn.edu.uit.flightbooking.identity.domain.User;
 
 /** Đăng ký, đăng nhập, đăng xuất, quên mật khẩu (FR-01–03, TDD §4.1, §4.4). */
@@ -53,9 +55,12 @@ class AuthController {
 
 	private final PasswordResetService passwordResets;
 
-	AuthController(AccountService accounts, PasswordResetService passwordResets) {
+	private final PermissionService permissions;
+
+	AuthController(AccountService accounts, PasswordResetService passwordResets, PermissionService permissions) {
 		this.accounts = accounts;
 		this.passwordResets = passwordResets;
+		this.permissions = permissions;
 	}
 
 	/** FR-01: đăng ký xong thì đăng nhập luôn. */
@@ -65,7 +70,7 @@ class AuthController {
 			HttpServletResponse response) {
 		User user = accounts.register(body.email(), body.password(), body.fullName(), body.phone());
 		signIn(user, request, response);
-		return UserResponse.of(user);
+		return UserResponse.of(user, List.of());
 	}
 
 	@PostMapping("/login")
@@ -73,7 +78,10 @@ class AuthController {
 			HttpServletResponse response) {
 		User user = accounts.authenticate(body.email(), body.password());
 		signIn(user, request, response);
-		return UserResponse.of(user);
+		List<String> perms = user.getRole().isCustomer()
+				? List.of()
+				: permissions.permissionCodesOfRole(user.getRole().getId());
+		return UserResponse.of(user, perms);
 	}
 
 	@PostMapping("/logout")
@@ -99,8 +107,12 @@ class AuthController {
 		if (request.getSession(false) != null) {
 			request.changeSessionId();
 		}
-		var principal = new CurrentUser(user.getId(), user.getRole());
-		var authorities = List.of(new SimpleGrantedAuthority("ROLE_" + user.getRole().name()));
+		RoleEntity role = user.getRole();
+		var principal = new CurrentUser(user.getId(), role.getId(), role.getCode(), role.isCustomer());
+		var authorities = role.isCustomer()
+				? List.of(new SimpleGrantedAuthority("ROLE_CUSTOMER"))
+				: List.of(new SimpleGrantedAuthority("ROLE_INTERNAL"),
+						new SimpleGrantedAuthority("ROLE_" + role.getCode()));
 		SecurityContext context = SecurityContextHolder.createEmptyContext();
 		context.setAuthentication(UsernamePasswordAuthenticationToken.authenticated(principal, null, authorities));
 		SecurityContextHolder.setContext(context);

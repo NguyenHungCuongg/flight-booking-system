@@ -20,10 +20,13 @@ import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 
 import vn.edu.uit.flightbooking.catalog.domain.AirportService;
+import vn.edu.uit.flightbooking.common.PermissionCode;
+import vn.edu.uit.flightbooking.common.RequirePermission;
 
 /** Màn hình A-01 (FR-80). */
 @RestController
 @RequestMapping("/api/admin/airports")
+@RequirePermission(PermissionCode.AIRPORT_MANAGE)
 class AdminAirportController {
 
 	record CreateAirportRequest(
@@ -45,6 +48,7 @@ class AdminAirportController {
 	}
 
 	@GetMapping
+	@RequirePermission({ PermissionCode.AIRPORT_MANAGE, PermissionCode.FLIGHT_MANAGE })
 	List<AirportResponse> list() {
 		return airports.list().stream().map(AirportResponse::of).toList();
 	}

@@ -38,8 +38,8 @@ public final class TestUsers {
 	/** Tài khoản ACTIVE với mật khẩu {@link #PASSWORD}. */
 	public static long create(JdbcClient jdbc, Role role, String email) {
 		return jdbc.sql("""
-				INSERT INTO users (email, password_hash, full_name, phone, role)
-				VALUES (?, ?, 'Người Dùng Test', '0900000000', ?)
+				INSERT INTO users (email, password_hash, full_name, phone, role_id)
+				VALUES (?, ?, 'Người Dùng Test', '0900000000', (SELECT id FROM roles WHERE code = ?))
 				RETURNING id
 				""")
 			.params(email, PASSWORD_HASH, role.name())

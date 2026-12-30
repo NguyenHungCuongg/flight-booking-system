@@ -17,13 +17,15 @@ import vn.edu.uit.flightbooking.booking.domain.BookingQueries.BookingSummary;
 import vn.edu.uit.flightbooking.booking.domain.BookingQueries.StaffBookingDetail;
 import vn.edu.uit.flightbooking.booking.domain.BookingService;
 import vn.edu.uit.flightbooking.booking.domain.BookingStatus;
+import vn.edu.uit.flightbooking.common.PermissionCode;
+import vn.edu.uit.flightbooking.common.RequirePermission;
 
 /**
- * Màn hình S-01, S-02: tra cứu booking (FR-70), gửi lại email vé (FR-73). Quyền STAFF (Admin kế thừa) theo đường dẫn ở
- * SecurityConfig.
+ * Màn hình S-01, S-02: tra cứu booking (FR-70), gửi lại email vé (FR-73).
  */
 @RestController
 @RequestMapping("/api/staff/bookings")
+@RequirePermission(PermissionCode.BOOKING_MANAGE)
 class StaffBookingController {
 
 	private final BookingQueries queries;

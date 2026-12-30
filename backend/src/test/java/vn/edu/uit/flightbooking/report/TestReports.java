@@ -20,8 +20,9 @@ public final class TestReports {
 			return id;
 		}
 		return jdbc.sql("""
-				INSERT INTO users (email, password_hash, full_name, phone, role)
-				VALUES ('report-test@uit.edu.vn', 'hash', 'Khách Test', '0901234567', 'CUSTOMER')
+				INSERT INTO users (email, password_hash, full_name, phone, role_id)
+				VALUES ('report-test@uit.edu.vn', 'hash', 'Khách Test', '0901234567',
+				        (SELECT id FROM roles WHERE code = 'CUSTOMER'))
 				RETURNING id
 				""")
 			.query(Long.class)

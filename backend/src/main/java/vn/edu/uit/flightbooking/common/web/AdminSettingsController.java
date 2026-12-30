@@ -13,12 +13,15 @@ import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 
 import vn.edu.uit.flightbooking.common.CurrentUser;
+import vn.edu.uit.flightbooking.common.PermissionCode;
+import vn.edu.uit.flightbooking.common.RequirePermission;
 import vn.edu.uit.flightbooking.common.SettingKey;
 import vn.edu.uit.flightbooking.common.SettingsApi;
 
 /** Màn hình A-09 (FR-111, TDD §6.9). */
 @RestController
 @RequestMapping("/api/admin/settings")
+@RequirePermission(PermissionCode.SETTINGS_MANAGE)
 class AdminSettingsController {
 
 	/** Thiếu {@code value} thì Jackson 3 báo lỗi (FAIL_ON_NULL_FOR_PRIMITIVES bật sẵn), không hiểu thành 0. */

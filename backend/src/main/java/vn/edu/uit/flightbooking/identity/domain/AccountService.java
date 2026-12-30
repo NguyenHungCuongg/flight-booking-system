@@ -14,7 +14,8 @@ import org.springframework.transaction.annotation.Transactional;
 
 import vn.edu.uit.flightbooking.common.BusinessException;
 import vn.edu.uit.flightbooking.common.ErrorCode;
-import vn.edu.uit.flightbooking.common.Role;
+import vn.edu.uit.flightbooking.common.PermissionCode;
+import vn.edu.uit.flightbooking.identity.infra.RoleRepository;
 import vn.edu.uit.flightbooking.identity.infra.UserRepository;
 
 /** Tài khoản: đăng ký, đăng nhập, hồ sơ, mật khẩu (FR-01–04) và quản trị tài khoản (FR-110). */
@@ -28,26 +29,42 @@ public class AccountService {
 
 	private final UserRepository users;
 
-	AccountService(UserRepository users) {
+	private final RoleRepository roles;
+
+	private final PermissionService permissions;
+
+	AccountService(UserRepository users, RoleRepository roles, PermissionService permissions) {
 		this.users = users;
+		this.roles = roles;
+		this.permissions = permissions;
 	}
 
-	/** FR-01, BR-101: tự đăng ký luôn là CUSTOMER. */
+	/** FR-01, BR-101: tự đăng ký luôn thuộc nhóm CUSTOMER. */
 	@Transactional
 	public User register(String email, String password, String fullName, String phone) {
-		return create(email, password, fullName, phone, Role.CUSTOMER);
+		RoleEntity customerRole = roles.findByCode("CUSTOMER")
+			.orElseThrow(() -> new BusinessException(ErrorCode.INTERNAL_ERROR, "Thiếu nhóm người dùng CUSTOMER"));
+		return create(email, password, fullName, phone, customerRole);
 	}
 
-	/** FR-110, BR-101: Admin chỉ tạo tài khoản vận hành. */
+	/** FR-110, BR-101: chỉ tạo tài khoản nội bộ (!customer); chặn leo thang đặc quyền. */
 	@Transactional
-	public User createOperator(String email, String password, String fullName, String phone, Role role) {
-		if (role == Role.CUSTOMER) {
-			throw BusinessException.invalidField("role", "Chỉ tạo được tài khoản STAFF hoặc ADMIN");
+	public User createOperator(long actorId, String email, String password, String fullName, String phone, long roleId) {
+		User actor = get(actorId);
+		RoleEntity targetRole = roles.findById(roleId)
+			.orElseThrow(() -> BusinessException.invalidField("roleId", "Nhóm người dùng không tồn tại"));
+		if (targetRole.isCustomer()) {
+			throw BusinessException.invalidField("roleId", "Chỉ tạo được tài khoản nội bộ ở màn hình quản trị");
 		}
-		return create(email, password, fullName, phone, role);
+		if (targetRole.isAdmin() && !actor.getRole().isAdmin()) {
+			throw new BusinessException(ErrorCode.FORBIDDEN,
+					"Chỉ Quản trị viên mới được gán nhóm Quản trị viên");
+		}
+		return create(email, password, fullName, phone, targetRole);
 	}
 
 	/** FR-02: sai email và sai mật khẩu báo cùng một lỗi; kiểm tra khoá sau khi mật khẩu đúng (BR-102). */
+	@Transactional(readOnly = true)
 	public User authenticate(String email, String password) {
 		User user = users.findByEmail(normalize(email)).orElse(null);
 		String hash = user != null ? user.getPasswordHash() : dummyHash;
@@ -72,8 +89,8 @@ public class AccountService {
 	}
 
 	@Transactional(readOnly = true)
-	public boolean isActive(long id) {
-		return users.findStatusById(id).filter(status -> status == UserStatus.ACTIVE).isPresent();
+	public Optional<UserAccessState> findAccessState(long id) {
+		return users.findAccessStateById(id);
 	}
 
 	/** FR-04: email không đổi được. */
@@ -103,43 +120,93 @@ public class AccountService {
 
 	/** FR-110. Bỏ sort client gửi lên: truy vấn đã có ORDER BY, sort lạ sẽ làm hỏng câu JPQL. */
 	@Transactional(readOnly = true)
-	public Page<User> search(String query, Role role, Pageable pageable) {
+	public Page<User> search(String query, Long roleId, UserStatus status, Pageable pageable) {
 		String pattern = "%" + query.strip().toLowerCase(Locale.ROOT) + "%";
-		return users.search(pattern, role, PageRequest.of(pageable.getPageNumber(), pageable.getPageSize()));
+		return users.search(pattern, roleId, status, PageRequest.of(pageable.getPageNumber(), pageable.getPageSize()));
 	}
 
-	/** FR-110, BR-105: Admin không tự khoá chính mình. Khoá có hiệu lực từ request kế tiếp (BR-102). */
+	/** FR-110, BR-105: chống tự khoá, chống leo thang và bảo vệ tài khoản ADMIN hoạt động cuối cùng. */
 	@Transactional
-	public User setStatus(long adminId, long userId, UserStatus status) {
-		if (adminId == userId && status == UserStatus.LOCKED) {
+	public User setStatus(long actorId, long userId, UserStatus status) {
+		if (actorId == userId && status == UserStatus.LOCKED) {
 			throw new BusinessException(ErrorCode.INVALID_STATE, "Bạn không thể tự khoá tài khoản của chính mình");
 		}
-		User user = get(userId);
-		user.setStatus(status);
-		return user;
+		User actor = get(actorId);
+		User target = get(userId);
+		if (target.getRole().isAdmin() && !actor.getRole().isAdmin()) {
+			throw new BusinessException(ErrorCode.FORBIDDEN,
+					"Chỉ Quản trị viên mới được khoá hoặc mở khoá tài khoản Quản trị viên");
+		}
+		if (target.getRole().isAdmin() && target.getStatus() == UserStatus.ACTIVE && status == UserStatus.LOCKED
+				&& users.countActiveAdmins() <= 1) {
+			throw new BusinessException(ErrorCode.INVALID_STATE,
+					"Không thể khoá tài khoản Quản trị viên hoạt động cuối cùng");
+		}
+		target.setStatus(status);
+		return target;
 	}
 
-	/** FR-110: Admin sửa thông tin và vai trò của tài khoản; email (định danh đăng nhập) không đổi được. */
+	/** FR-110: sửa thông tin và nhóm người dùng; giữ an toàn đặc quyền và bảo vệ ADMIN cuối cùng. */
 	@Transactional
-	public User updateUser(long adminId, long userId, String fullName, String phone, Role role) {
-		if (adminId == userId && role != Role.ADMIN) {
-			throw new BusinessException(ErrorCode.INVALID_STATE, "Bạn không thể hạ quyền tài khoản của chính mình");
+	public User updateUser(long actorId, long userId, String fullName, String phone, long roleId) {
+		User actor = get(actorId);
+		User target = get(userId);
+		RoleEntity newRole = roles.findById(roleId)
+			.orElseThrow(() -> BusinessException.invalidField("roleId", "Nhóm người dùng không tồn tại"));
+
+		boolean actorIsAdmin = actor.getRole().isAdmin();
+		if (target.getRole().isAdmin() && !actorIsAdmin) {
+			throw new BusinessException(ErrorCode.FORBIDDEN,
+					"Chỉ Quản trị viên mới được sửa tài khoản thuộc nhóm Quản trị viên");
 		}
-		User user = get(userId);
-		user.setFullName(fullName);
-		user.setPhone(phone);
-		user.setRole(role);
-		return user;
+		if (newRole.isAdmin() && !actorIsAdmin) {
+			throw new BusinessException(ErrorCode.FORBIDDEN,
+					"Chỉ Quản trị viên mới được gán nhóm Quản trị viên");
+		}
+		if (target.getRole().isCustomer() != newRole.isCustomer()) {
+			throw new BusinessException(ErrorCode.INVALID_STATE,
+					"Không thể chuyển đổi giữa tài khoản khách hàng và tài khoản nội bộ");
+		}
+		if (actorId == userId && !target.getRole().getId().equals(newRole.getId())) {
+			if (actorIsAdmin && !newRole.isAdmin()) {
+				throw new BusinessException(ErrorCode.INVALID_STATE,
+						"Bạn không thể hạ quyền tài khoản của chính mình");
+			}
+			if (!actorIsAdmin && !permissions.permissionsOfRole(newRole.getId()).contains(PermissionCode.USER_MANAGE)) {
+				throw new BusinessException(ErrorCode.INVALID_STATE,
+						"Bạn không thể tự đổi sang nhóm làm mất quyền Quản lý người dùng");
+			}
+		}
+		if (target.getRole().isAdmin() && target.getStatus() == UserStatus.ACTIVE && !newRole.isAdmin()
+				&& users.countActiveAdmins() <= 1) {
+			throw new BusinessException(ErrorCode.INVALID_STATE,
+					"Không thể hạ quyền tài khoản Quản trị viên hoạt động cuối cùng");
+		}
+
+		target.setFullName(fullName);
+		target.setPhone(phone);
+		target.setRole(newRole);
+		return target;
 	}
 
 	/** FR-110: xoá hẳn tài khoản chưa phát sinh dữ liệu liên quan; đã có ràng buộc khoá ngoại thì báo RESOURCE_IN_USE. */
 	@Transactional
-	public void deleteUser(long adminId, long userId) {
-		if (adminId == userId) {
+	public void deleteUser(long actorId, long userId) {
+		if (actorId == userId) {
 			throw new BusinessException(ErrorCode.INVALID_STATE, "Bạn không thể tự xoá tài khoản của chính mình");
 		}
+		User actor = get(actorId);
+		User target = get(userId);
+		if (target.getRole().isAdmin() && !actor.getRole().isAdmin()) {
+			throw new BusinessException(ErrorCode.FORBIDDEN,
+					"Chỉ Quản trị viên mới được xoá tài khoản Quản trị viên");
+		}
+		if (target.getRole().isAdmin() && target.getStatus() == UserStatus.ACTIVE && users.countActiveAdmins() <= 1) {
+			throw new BusinessException(ErrorCode.INVALID_STATE,
+					"Không thể xoá tài khoản Quản trị viên hoạt động cuối cùng");
+		}
 		try {
-			users.delete(get(userId));
+			users.delete(target);
 			users.flush();
 		}
 		catch (DataIntegrityViolationException e) {
@@ -148,7 +215,7 @@ public class AccountService {
 		}
 	}
 
-	private User create(String email, String password, String fullName, String phone, Role role) {
+	private User create(String email, String password, String fullName, String phone, RoleEntity role) {
 		User user = new User();
 		user.setEmail(normalize(email));
 		user.setPasswordHash(encoder.encode(password));

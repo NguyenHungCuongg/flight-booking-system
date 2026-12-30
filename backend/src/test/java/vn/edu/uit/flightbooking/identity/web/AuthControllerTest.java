@@ -51,7 +51,8 @@ class AuthControllerTest {
 		var session = (MockHttpSession) register("new.customer@test.local", "Matkhau123")
 			.andExpect(status().isCreated())
 			.andExpect(jsonPath("$.email").value("new.customer@test.local"))
-			.andExpect(jsonPath("$.role").value("CUSTOMER"))
+			.andExpect(jsonPath("$.roleCode").value("CUSTOMER"))
+			.andExpect(jsonPath("$.customer").value(true))
 			.andExpect(jsonPath("$.status").value("ACTIVE"))
 			.andExpect(jsonPath("$.passwordHash").doesNotExist())
 			.andReturn().getRequest().getSession(false);

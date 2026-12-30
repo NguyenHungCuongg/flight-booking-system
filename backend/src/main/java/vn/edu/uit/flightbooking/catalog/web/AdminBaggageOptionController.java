@@ -18,10 +18,13 @@ import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 
 import vn.edu.uit.flightbooking.catalog.domain.BaggageOptionService;
+import vn.edu.uit.flightbooking.common.PermissionCode;
+import vn.edu.uit.flightbooking.common.RequirePermission;
 
 /** Tab "Bảng giá hành lý" của màn hình A-03 (FR-83). */
 @RestController
 @RequestMapping("/api/admin")
+@RequirePermission(PermissionCode.AIRLINE_MANAGE)
 class AdminBaggageOptionController {
 
 	record BaggageOptionRequest(@NotNull @Min(1) Integer weightKg, @NotNull @Min(1) Long price,

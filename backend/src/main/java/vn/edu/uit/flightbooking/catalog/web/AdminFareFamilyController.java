@@ -17,10 +17,13 @@ import org.springframework.web.bind.annotation.RestController;
 
 import vn.edu.uit.flightbooking.catalog.domain.FareFamilyFields;
 import vn.edu.uit.flightbooking.catalog.domain.FareFamilyService;
+import vn.edu.uit.flightbooking.common.PermissionCode;
+import vn.edu.uit.flightbooking.common.RequirePermission;
 
 /** Tab "Gói giá" của màn hình A-03 (FR-82). */
 @RestController
 @RequestMapping("/api/admin")
+@RequirePermission(PermissionCode.FARE_FAMILY_MANAGE)
 class AdminFareFamilyController {
 
 	private final FareFamilyService fareFamilies;
@@ -30,6 +33,8 @@ class AdminFareFamilyController {
 	}
 
 	@GetMapping("/airlines/{code}/fare-families")
+	@RequirePermission({ PermissionCode.FARE_FAMILY_MANAGE, PermissionCode.AIRLINE_MANAGE,
+			PermissionCode.FLIGHT_MANAGE })
 	List<FareFamilyResponse> list(@PathVariable String code) {
 		return fareFamilies.list(code).stream().map(FareFamilyResponse::of).toList();
 	}

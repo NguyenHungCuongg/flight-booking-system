@@ -22,6 +22,8 @@ import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 
 import vn.edu.uit.flightbooking.common.LockRetry;
+import vn.edu.uit.flightbooking.common.PermissionCode;
+import vn.edu.uit.flightbooking.common.RequirePermission;
 import vn.edu.uit.flightbooking.flight.FlightSearch;
 import vn.edu.uit.flightbooking.flight.FlightSearch.SearchQuery;
 import vn.edu.uit.flightbooking.flight.FlightSearch.SearchResult;
@@ -66,6 +68,7 @@ class FlightController {
 
 	/** Staff và Admin dùng chung (TDD §8.6). */
 	@GetMapping("/staff/flights")
+	@RequirePermission({ PermissionCode.FLIGHT_MANIFEST_VIEW, PermissionCode.FLIGHT_MANAGE })
 	PagedModel<FlightView> list(@RequestParam(required = false) String from,
 			@RequestParam(required = false) String to,
 			@RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate date,
@@ -76,28 +79,33 @@ class FlightController {
 
 	/** Danh sách hành khách của chuyến cho Staff (FR-72, S-06). */
 	@GetMapping("/staff/flights/{id}/passengers")
+	@RequirePermission({ PermissionCode.FLIGHT_MANIFEST_VIEW, PermissionCode.FLIGHT_MANAGE })
 	Manifest passengers(@PathVariable long id) {
 		return queries.manifest(id);
 	}
 
 	@PostMapping("/admin/flights")
 	@ResponseStatus(HttpStatus.CREATED)
+	@RequirePermission(PermissionCode.FLIGHT_MANAGE)
 	CreatedFlights create(@Valid @RequestBody NewFlights body) {
 		return flights.create(body);
 	}
 
 	@GetMapping("/admin/flights/{id}")
+	@RequirePermission(PermissionCode.FLIGHT_MANAGE)
 	FlightDetail detail(@PathVariable long id) {
 		return queries.detail(id);
 	}
 
 	@PutMapping("/admin/flights/{id}")
+	@RequirePermission(PermissionCode.FLIGHT_MANAGE)
 	FlightDetail update(@PathVariable long id, @Valid @RequestBody FlightChanges body) {
 		flights.update(id, body);
 		return queries.detail(id);
 	}
 
 	@PostMapping("/admin/flights/{id}/cancel")
+	@RequirePermission(PermissionCode.FLIGHT_MANAGE)
 	FlightDetail cancel(@PathVariable long id) {
 		return retry.run(() -> {
 			flights.cancel(id);
@@ -107,6 +115,7 @@ class FlightController {
 
 	@DeleteMapping("/admin/flights/{id}")
 	@ResponseStatus(HttpStatus.NO_CONTENT)
+	@RequirePermission(PermissionCode.FLIGHT_MANAGE)
 	void delete(@PathVariable long id) {
 		flights.delete(id);
 	}

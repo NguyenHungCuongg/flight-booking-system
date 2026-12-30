@@ -22,13 +22,16 @@ import vn.edu.uit.flightbooking.aftersales.domain.RefundSource;
 import vn.edu.uit.flightbooking.aftersales.domain.RefundStatus;
 import vn.edu.uit.flightbooking.aftersales.domain.StaffRefunds;
 import vn.edu.uit.flightbooking.common.CurrentUser;
+import vn.edu.uit.flightbooking.common.PermissionCode;
+import vn.edu.uit.flightbooking.common.RequirePermission;
 
 /**
  * Màn hình S-03, S-04: hàng đợi yêu cầu hoàn, duyệt, từ chối, thử lại, xác nhận hoàn thủ công (FR-71). Mỗi thao tác
- * trả chi tiết mới nhất. Quyền STAFF (Admin kế thừa) theo đường dẫn ở SecurityConfig.
+ * trả chi tiết mới nhất.
  */
 @RestController
 @RequestMapping("/api/staff/refund-requests")
+@RequirePermission(PermissionCode.REFUND_MANAGE)
 class StaffRefundController {
 
 	private final RefundQueries queries;

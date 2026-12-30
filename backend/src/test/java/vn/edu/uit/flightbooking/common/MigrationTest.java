@@ -25,7 +25,7 @@ class MigrationTest {
 				""").query(String.class).set();
 
 		assertThat(tables).containsExactlyInAnyOrder(
-				"users", "password_reset_tokens", "system_settings",
+				"users", "roles", "permissions", "role_permissions", "password_reset_tokens", "system_settings",
 				"airports", "airlines", "fare_families", "baggage_options",
 				"flights", "flight_cabins", "flight_fares", "vouchers",
 				"bookings", "booking_journeys", "booking_segments", "passengers", "tickets", "booking_baggage",

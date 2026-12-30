@@ -1,5 +1,7 @@
 package vn.edu.uit.flightbooking.identity.web;
 
+import java.util.List;
+
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Size;
@@ -15,6 +17,8 @@ import org.springframework.web.bind.annotation.RestController;
 
 import vn.edu.uit.flightbooking.common.CurrentUser;
 import vn.edu.uit.flightbooking.identity.domain.AccountService;
+import vn.edu.uit.flightbooking.identity.domain.PermissionService;
+import vn.edu.uit.flightbooking.identity.domain.User;
 
 /** Màn hình C-12 (FR-04). */
 @RestController
@@ -29,24 +33,34 @@ class MeController {
 
 	private final AccountService accounts;
 
-	MeController(AccountService accounts) {
+	private final PermissionService permissions;
+
+	MeController(AccountService accounts, PermissionService permissions) {
 		this.accounts = accounts;
+		this.permissions = permissions;
 	}
 
 	@GetMapping
 	UserResponse me(@AuthenticationPrincipal CurrentUser me) {
-		return UserResponse.of(accounts.get(me.id()));
+		return toResponse(accounts.get(me.id()));
 	}
 
 	@PutMapping
 	UserResponse updateProfile(@AuthenticationPrincipal CurrentUser me, @Valid @RequestBody UpdateProfileRequest body) {
-		return UserResponse.of(accounts.updateProfile(me.id(), body.fullName(), body.phone()));
+		return toResponse(accounts.updateProfile(me.id(), body.fullName(), body.phone()));
 	}
 
 	@PutMapping("/password")
 	@ResponseStatus(HttpStatus.NO_CONTENT)
 	void changePassword(@AuthenticationPrincipal CurrentUser me, @Valid @RequestBody ChangePasswordRequest body) {
 		accounts.changePassword(me.id(), body.currentPassword(), body.newPassword());
+	}
+
+	private UserResponse toResponse(User user) {
+		List<String> perms = user.getRole().isCustomer()
+				? List.of()
+				: permissions.permissionCodesOfRole(user.getRole().getId());
+		return UserResponse.of(user, perms);
 	}
 
 }
