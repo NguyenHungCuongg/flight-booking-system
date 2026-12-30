@@ -216,10 +216,13 @@ class CabinClassControllerTest {
 			.andExpect(status().isOk())
 			.andExpect(jsonPath("$.active").value(false));
 
-		// 1. Công khai không còn thấy SKYBOSS trong danh mục và tìm kiếm
+		// 1. Công khai không còn thấy SKYBOSS trong danh mục, gói giá công khai và tìm kiếm
 		mvc.perform(get("/api/cabin-classes"))
 			.andExpect(status().isOk())
 			.andExpect(jsonPath("$[*].code", not(hasItem("SKYBOSS"))));
+		mvc.perform(get("/api/airlines/Q1/fare-families"))
+			.andExpect(status().isOk())
+			.andExpect(jsonPath("$[*].cabinClass", not(hasItem("SKYBOSS"))));
 		mvc.perform(get("/api/flights/search")
 			.param("from", "QHA")
 			.param("to", "QHB")
@@ -228,6 +231,18 @@ class CabinClassControllerTest {
 			.param("cabin", "SKYBOSS"))
 			.andExpect(status().isOk())
 			.andExpect(jsonPath("$.itineraries").isEmpty());
+
+		// 1b. Báo giá & giữ chỗ mới cho hạng ghế đã ngừng kích hoạt bị từ chối (Important #1)
+		String newBookingBody = JsonMapper.shared().writeValueAsString(Map.of(
+				"journeys", List.of(Map.of("direction", "OUTBOUND", "flightIds", List.of(flight2), "fareFamilyId", fareId)),
+				"passengers", List.of(TestBookings.passenger("ADULT", ADULT_BORN)),
+				"contact", Map.of("name", "NGUYEN VAN AN", "email", "an@example.com", "phone", "0901234567")));
+		mvc.perform(post("/api/bookings/quote").with(csrf(mvc))
+			.session(customer)
+			.contentType(MediaType.APPLICATION_JSON)
+			.content(newBookingBody))
+			.andExpect(status().isConflict())
+			.andExpect(jsonPath("$.code").value("FLIGHT_NOT_BOOKABLE"));
 
 		// 2. Tạo chuyến bay mới dùng SKYBOSS bị từ chối
 		create(mvc, admin, flightBody("Q1503", DAY.plusDays(2).toString(), fareId, 1_000_000L, 3_600_000L))
@@ -251,6 +266,42 @@ class CabinClassControllerTest {
 			.andExpect(status().isOk())
 			.andExpect(jsonPath("$.options.length()").value(1))
 			.andExpect(jsonPath("$.options[0].itinerary.segments[0].flightId").value(flight2));
+		mvc.perform(post("/api/bookings/{code}/journeys/OUTBOUND/reschedule-quote", code).with(csrf(mvc))
+			.session(customer)
+			.contentType(MediaType.APPLICATION_JSON)
+			.content(JsonMapper.shared().writeValueAsString(Map.of("flightIds", List.of(flight2)))))
+			.andExpect(status().isOk())
+			.andExpect(jsonPath("$.amountDue").value(300_000));
+		mvc.perform(post("/api/bookings/{code}/journeys/OUTBOUND/reschedules", code).with(csrf(mvc))
+			.session(customer)
+			.contentType(MediaType.APPLICATION_JSON)
+			.content(JsonMapper.shared().writeValueAsString(Map.of("flightIds", List.of(flight2)))))
+			.andExpect(status().isCreated())
+			.andExpect(jsonPath("$.amountDue").value(300_000));
+	}
+
+	@Test
+	void rejectsMultiplierWithMoreThanTwoDecimalPlaces() throws Exception {
+		mvc.perform(post("/api/admin/cabin-classes").with(csrf(mvc))
+			.session(admin)
+			.contentType(MediaType.APPLICATION_JSON)
+			.content("""
+					{"code": "EXTRA_DEC", "name": "Nhiều số thập phân", "description": "",
+					 "priceMultiplier": 1.125, "displayOrder": 8, "active": true}
+					"""))
+			.andExpect(status().isBadRequest())
+			.andExpect(jsonPath("$.errors[0].field").value("priceMultiplier"));
+
+		mvc.perform(post("/api/admin/airlines/Q1/fare-families").with(csrf(mvc))
+			.session(admin)
+			.contentType(MediaType.APPLICATION_JSON)
+			.content("""
+					{"cabinClass": "ECONOMY", "name": "Eco Bad Mult", "carryOnKg": 7, "checkedBaggageKg": 0,
+					 "refundable": false, "refundFee": 0, "changeable": false, "changeFee": 0,
+					 "priceMultiplier": 1.125, "active": true}
+					"""))
+			.andExpect(status().isBadRequest())
+			.andExpect(jsonPath("$.errors[0].field").value("priceMultiplier"));
 	}
 
 	@Test

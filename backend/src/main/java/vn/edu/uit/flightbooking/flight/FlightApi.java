@@ -60,7 +60,7 @@ public class FlightApi {
 			String arrivalAirport, OffsetDateTime departureTime, OffsetDateTime arrivalTime, boolean international) {
 	}
 
-	private record Family(FareSnapshot snapshot, String airlineCode, boolean active) {
+	private record Family(FareSnapshot snapshot, String airlineCode, boolean active, boolean cabinActive) {
 	}
 
 	/** {@code availableSeats} là {@code null} khi chuyến không có hạng ghế của gói. */
@@ -79,8 +79,8 @@ public class FlightApi {
 			""";
 
 	private static final String FAMILY = """
-			SELECT ff.id, ff.airline_code, ff.cabin_class, cc.name AS cabin_class_name, ff.name,
-			       ff.carry_on_kg, ff.checked_baggage_kg, ff.refundable, ff.refund_fee,
+			SELECT ff.id, ff.airline_code, ff.cabin_class, cc.name AS cabin_class_name, cc.active AS cabin_active,
+			       ff.name, ff.carry_on_kg, ff.checked_baggage_kg, ff.refundable, ff.refund_fee,
 			       ff.changeable, ff.change_fee, ff.benefits, ff.active
 			FROM fare_families ff
 			JOIN cabin_classes cc ON cc.code = ff.cabin_class
@@ -111,13 +111,23 @@ public class FlightApi {
 	 */
 	@Transactional(readOnly = true)
 	public List<PricedJourney> price(List<JourneyChoice> journeys, int seats) {
+		return price(journeys, seats, false);
+	}
+
+	/** Dùng cho đổi chuyến (Review Focus #2): vẫn cho đổi chuyến cũ khi hạng ghế đã ngừng mở bán mới. */
+	@Transactional(readOnly = true)
+	public List<PricedJourney> priceForReschedule(List<JourneyChoice> journeys, int seats) {
+		return price(journeys, seats, true);
+	}
+
+	private List<PricedJourney> price(List<JourneyChoice> journeys, int seats, boolean allowInactiveCabin) {
 		Instant minDeparture = Instant.now()
 			.plus(settings.getInt(SettingKey.BOOKING_MIN_HOURS_BEFORE_DEPARTURE), ChronoUnit.HOURS);
 		int minConnection = settings.getInt(SettingKey.SEARCH_MIN_CONNECTION_MINUTES);
 		int maxConnection = settings.getInt(SettingKey.SEARCH_MAX_CONNECTION_MINUTES);
 		List<PricedJourney> priced = new ArrayList<>();
 		for (JourneyChoice choice : journeys) {
-			priced.add(journey(choice, seats, minDeparture, minConnection, maxConnection));
+			priced.add(journey(choice, seats, minDeparture, minConnection, maxConnection, allowInactiveCabin));
 		}
 		if (priced.size() == 2) {
 			checkReturn(priced.getFirst(), priced.getLast());
@@ -137,7 +147,7 @@ public class FlightApi {
 	}
 
 	private PricedJourney journey(JourneyChoice choice, int seats, Instant minDeparture, int minConnection,
-			int maxConnection) {
+			int maxConnection, boolean allowInactiveCabin) {
 		List<Long> ids = choice.flightIds();
 		if (ids.isEmpty() || ids.size() > 2 || ids.stream().distinct().count() < ids.size()) {
 			throw invalid("Mỗi chiều gồm 1 chặng bay thẳng hoặc 2 chặng nối chuyến");
@@ -172,6 +182,9 @@ public class FlightApi {
 			.filter(f -> f.airlineCode().equals(first.airlineCode()))
 			.orElseThrow(() -> invalid("Gói giá không thuộc hãng khai thác chiều này"));
 		FareSnapshot fare = family.snapshot();
+		if (!allowInactiveCabin && !family.cabinActive()) {
+			throw notBookable("Hạng ghế %s đã ngừng bán".formatted(fare.cabinClassName()));
+		}
 		if (!family.active()) {
 			throw notBookable("Gói giá %s đã ngừng bán".formatted(fare.name()));
 		}
@@ -251,7 +264,8 @@ public class FlightApi {
 				rs.getString("cabin_class"), rs.getString("cabin_class_name"), rs.getInt("carry_on_kg"),
 				rs.getInt("checked_baggage_kg"), rs.getBoolean("refundable"), rs.getLong("refund_fee"),
 				rs.getBoolean("changeable"), rs.getLong("change_fee"), rs.getString("benefits"));
-		return new Family(snapshot, rs.getString("airline_code"), rs.getBoolean("active"));
+		return new Family(snapshot, rs.getString("airline_code"), rs.getBoolean("active"),
+				rs.getBoolean("cabin_active"));
 	}
 
 	private static Fare fare(ResultSet rs, int rowNum) throws SQLException {

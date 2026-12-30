@@ -192,7 +192,7 @@ public class CustomerReschedules {
 			throw invalid("Hành trình mới trùng hành trình hiện tại");
 		}
 		PricedJourney priced = flights
-			.price(List.of(new JourneyChoice(flightIds, ref.fareFamilyId())), ref.journey().seated())
+			.priceForReschedule(List.of(new JourneyChoice(flightIds, ref.fareFamilyId())), ref.journey().seated())
 			.getFirst();
 		List<PricedSegment> segments = priced.segments();
 		if (!segments.getFirst().departureAirport().equals(ref.origin())

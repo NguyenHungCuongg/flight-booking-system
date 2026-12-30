@@ -6,6 +6,7 @@ import java.util.List;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.DecimalMax;
 import jakarta.validation.constraints.DecimalMin;
+import jakarta.validation.constraints.Digits;
 import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
@@ -36,12 +37,12 @@ class AdminCabinClassController {
 	record CreateCabinClassRequest(
 			@NotNull @Pattern(regexp = "[A-Z0-9_]{2,30}", message = "Mã hạng ghế gồm 2–30 ký tự chữ in hoa, số hoặc dấu gạch dưới") String code,
 			@NotBlank @Size(max = 100) String name, @Size(max = 255) String description,
-			@NotNull @DecimalMin(value = "0.01", message = "Hệ số giá phải lớn hơn 0") @DecimalMax(value = "20.00", message = "Hệ số giá tối đa 20.00") BigDecimal priceMultiplier,
+			@NotNull @DecimalMin(value = "0.01", message = "Hệ số giá phải lớn hơn 0") @DecimalMax(value = "20.00", message = "Hệ số giá tối đa 20.00") @Digits(integer = 2, fraction = 2, message = "Hệ số giá tối đa 2 chữ số thập phân") BigDecimal priceMultiplier,
 			@NotNull @Min(0) Integer displayOrder, @NotNull Boolean active) {
 	}
 
 	record UpdateCabinClassRequest(@NotBlank @Size(max = 100) String name, @Size(max = 255) String description,
-			@NotNull @DecimalMin(value = "0.01", message = "Hệ số giá phải lớn hơn 0") @DecimalMax(value = "20.00", message = "Hệ số giá tối đa 20.00") BigDecimal priceMultiplier,
+			@NotNull @DecimalMin(value = "0.01", message = "Hệ số giá phải lớn hơn 0") @DecimalMax(value = "20.00", message = "Hệ số giá tối đa 20.00") @Digits(integer = 2, fraction = 2, message = "Hệ số giá tối đa 2 chữ số thập phân") BigDecimal priceMultiplier,
 			@NotNull @Min(0) Integer displayOrder, @NotNull Boolean active) {
 	}
 

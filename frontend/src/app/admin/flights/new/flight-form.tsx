@@ -479,7 +479,7 @@ export default function FlightCreateForm() {
                   name="basePrice"
                   type="number"
                   min={1000}
-                  step={10000}
+                  step={1000}
                   required
                   value={basePrice}
                   onChange={(e) => setBasePrice(Number(e.target.value || 0))}

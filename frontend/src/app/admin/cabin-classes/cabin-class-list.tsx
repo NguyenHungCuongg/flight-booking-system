@@ -271,7 +271,10 @@ export default function CabinClassList() {
             : `Sửa hạng ghế ${modalState?.cabin?.code}`
         }
         isOpen={modalState !== null}
-        onClose={() => setModalState(null)}
+        onClose={() => {
+          setActionError(null);
+          setModalState(null);
+        }}
       >
         <form onSubmit={handleSave} className="grid gap-16">
           {actionError && <Notice>{actionError}</Notice>}
@@ -308,7 +311,7 @@ export default function CabinClassList() {
               type="number"
               min={0.01}
               max={20}
-              step={0.05}
+              step={0.01}
               required
               defaultValue={modalState?.cabin?.priceMultiplier ?? 1.0}
             />
@@ -338,7 +341,10 @@ export default function CabinClassList() {
           <div className="flex justify-end gap-11 mt-11">
             <button
               type="button"
-              onClick={() => setModalState(null)}
+              onClick={() => {
+                setActionError(null);
+                setModalState(null);
+              }}
               className={pillLine}
               disabled={loading}
             >

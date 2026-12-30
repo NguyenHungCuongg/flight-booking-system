@@ -304,7 +304,10 @@ export default function FareFamilyList() {
             : `Sửa gói giá ${modalState?.item?.name}`
         }
         isOpen={modalState !== null}
-        onClose={() => setModalState(null)}
+        onClose={() => {
+          setActionError(null);
+          setModalState(null);
+        }}
       >
         <form
           onSubmit={handleSave}
@@ -368,7 +371,7 @@ export default function FareFamilyList() {
               type="number"
               min={0.01}
               max={10}
-              step={0.05}
+              step={0.01}
               required
               defaultValue={modalState?.item?.priceMultiplier ?? 1.0}
             />
@@ -462,7 +465,10 @@ export default function FareFamilyList() {
           <div className="flex justify-end gap-11 mt-11">
             <button
               type="button"
-              onClick={() => setModalState(null)}
+              onClick={() => {
+                setActionError(null);
+                setModalState(null);
+              }}
               className={pillLine}
               disabled={loading}
             >

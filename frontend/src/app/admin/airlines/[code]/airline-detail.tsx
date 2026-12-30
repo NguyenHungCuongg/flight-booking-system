@@ -335,7 +335,10 @@ export default function AirlineDetail() {
       <AdminModal
         title={fareModal?.mode === "create" ? "Thêm gói giá mới" : `Sửa gói giá ${fareModal?.item?.name}`}
         isOpen={fareModal !== null}
-        onClose={() => setFareModal(null)}
+        onClose={() => {
+          setActionError(null);
+          setFareModal(null);
+        }}
       >
         <form onSubmit={handleSaveFare} className="grid gap-16 max-h-[75vh] overflow-y-auto pr-6">
           {actionError && <Notice>{actionError}</Notice>}
@@ -353,7 +356,7 @@ export default function AirlineDetail() {
               type="number"
               min={0.01}
               max={10}
-              step={0.05}
+              step={0.01}
               required
               defaultValue={fareModal?.item?.priceMultiplier ?? 1.0}
             />
@@ -451,7 +454,7 @@ export default function AirlineDetail() {
             Đang mở bán
           </label>
           <div className="flex justify-end gap-11 mt-11">
-            <button type="button" onClick={() => setFareModal(null)} className={pillLine} disabled={loading}>
+            <button type="button" onClick={() => { setActionError(null); setFareModal(null); }} className={pillLine} disabled={loading}>
               Huỷ
             </button>
             <button type="submit" className={pillPrimary} disabled={loading}>
@@ -465,7 +468,10 @@ export default function AirlineDetail() {
       <AdminModal
         title={baggageModal?.mode === "create" ? "Thêm mức hành lý" : `Sửa mức hành lý ${baggageModal?.item?.weightKg} kg`}
         isOpen={baggageModal !== null}
-        onClose={() => setBaggageModal(null)}
+        onClose={() => {
+          setActionError(null);
+          setBaggageModal(null);
+        }}
       >
         <form onSubmit={handleSaveBaggage} className="grid gap-16">
           {actionError && <Notice>{actionError}</Notice>}
@@ -499,7 +505,7 @@ export default function AirlineDetail() {
             Đang mở bán
           </label>
           <div className="flex justify-end gap-11 mt-11">
-            <button type="button" onClick={() => setBaggageModal(null)} className={pillLine} disabled={loading}>
+            <button type="button" onClick={() => { setActionError(null); setBaggageModal(null); }} className={pillLine} disabled={loading}>
               Huỷ
             </button>
             <button type="submit" className={pillPrimary} disabled={loading}>

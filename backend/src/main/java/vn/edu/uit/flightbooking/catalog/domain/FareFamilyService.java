@@ -5,6 +5,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 import java.util.stream.Collectors;
 
 import org.springframework.dao.DataIntegrityViolationException;
@@ -54,11 +55,18 @@ public class FareFamilyService {
 		return fareFamilies.findByAirlineCodeOrderById(airlineCode);
 	}
 
-	/** Gói đang bán của hãng, cho khách và trợ lý đặt vé xem điều kiện hành lý, hoàn, đổi. */
+	/** Gói đang bán của hãng thuộc các hạng ghế đang hoạt động, cho khách và trợ lý đặt vé xem điều kiện. */
 	@Transactional(readOnly = true)
 	public List<FareFamily> listActive(String airlineCode) {
 		airlines.get(airlineCode);
-		return fareFamilies.findByAirlineCodeAndActiveTrueOrderById(airlineCode);
+		Set<String> activeCabins = cabinClasses.findByActiveTrueOrderByDisplayOrderAscCodeAsc()
+			.stream()
+			.map(CabinClassEntity::getCode)
+			.collect(Collectors.toSet());
+		return fareFamilies.findByAirlineCodeAndActiveTrueOrderById(airlineCode)
+			.stream()
+			.filter(f -> activeCabins.contains(f.getCabinClass()))
+			.toList();
 	}
 
 	@Transactional(readOnly = true)

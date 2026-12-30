@@ -100,3 +100,25 @@ export function cabinDisplayName(
     FALLBACK_CABINS.find((c) => c.code === code);
   return hit?.name ?? code;
 }
+
+/**
+ * Khởi tạo map các gói giá đang được ghi đè thủ công khi mở modal Sửa chuyến bay (BR-86).
+ * Nếu danh mục hệ số chưa tải xong hoặc lỗi (`!multipliersReady`), ghim toàn bộ giá hiện hành vào map
+ * để tránh tự động ghi đè nhầm giá vé đang bán khi hệ số tải về sau đó.
+ */
+export function initialFareOverrides<
+  T extends { fareFamilyId: number; cabinClass: string; price: number },
+>(
+  fares: readonly T[],
+  _basePrice: number,
+  multipliersReady: boolean,
+  calcSuggested: (fare: T) => number,
+): Record<number, number> {
+  const overrides: Record<number, number> = {};
+  for (const f of fares) {
+    if (!multipliersReady || f.price !== calcSuggested(f)) {
+      overrides[f.fareFamilyId] = f.price;
+    }
+  }
+  return overrides;
+}

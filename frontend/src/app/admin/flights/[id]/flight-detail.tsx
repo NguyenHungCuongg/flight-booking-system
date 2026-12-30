@@ -25,7 +25,7 @@ import { apiFetch, type ApiError, type Schemas } from "@/lib/api";
 import { vnd } from "@/app/flights/itineraries";
 import { errorText } from "@/lib/admin";
 import { clock, dmy, useNow } from "@/lib/booking";
-import { suggestedPrice } from "@/lib/cabin-classes";
+import { initialFareOverrides, suggestedPrice } from "@/lib/cabin-classes";
 import { cabinLabel, FLIGHT_STATUS } from "@/lib/staff";
 import { useApi } from "@/lib/use-api";
 
@@ -60,6 +60,13 @@ export default function FlightDetailView() {
   const now = useNow();
   const reload = () => setVersion((v) => v + 1);
 
+  const multipliersReady = Boolean(
+    cabinsRes &&
+      "data" in cabinsRes &&
+      airlineFaresRes &&
+      "data" in airlineFaresRes,
+  );
+
   const cabinMultByCode = new Map(
     (cabinsRes && "data" in cabinsRes ? cabinsRes.data : []).map((c) => [
       c.code,
@@ -90,13 +97,12 @@ export default function FlightDetailView() {
     const base =
       d.flight.basePrice ??
       (d.fares.length > 0 ? Math.min(...d.fares.map((f) => f.price)) : 1_000_000);
-    const overrides: Record<number, number> = {};
-    for (const f of d.fares) {
-      const auto = calcEditSuggested(base, f.fareFamilyId, f.cabinClass);
-      if (f.price !== auto) {
-        overrides[f.fareFamilyId] = f.price;
-      }
-    }
+    const overrides = initialFareOverrides(
+      d.fares,
+      base,
+      multipliersReady,
+      (f) => calcEditSuggested(base, f.fareFamilyId, f.cabinClass),
+    );
     setEditBasePrice(base);
     setEditManualFares(overrides);
     setActionError(null);
@@ -401,7 +407,10 @@ export default function FlightDetailView() {
           <AdminModal
             title={`Sửa chuyến bay ${detailRes.data.flight.flightNumber}`}
             isOpen={editOpen}
-            onClose={() => setEditOpen(false)}
+            onClose={() => {
+              setActionError(null);
+              setEditOpen(false);
+            }}
           >
             <form
               onSubmit={handleUpdate}
@@ -462,7 +471,7 @@ export default function FlightDetailView() {
                       name="basePrice"
                       type="number"
                       min={1000}
-                      step={10000}
+                      step={1000}
                       required
                       value={editBasePrice}
                       onChange={(e) =>
@@ -472,6 +481,7 @@ export default function FlightDetailView() {
                   </div>
                   <button
                     type="button"
+                    disabled={!multipliersReady}
                     onClick={() => setEditManualFares({})}
                     className={pillLine}
                   >
@@ -489,14 +499,15 @@ export default function FlightDetailView() {
                   );
                   const currentVal = editManualFares[f.fareFamilyId] ?? auto;
                   const isOverridden =
+                    multipliersReady &&
                     editManualFares[f.fareFamilyId] !== undefined &&
                     editManualFares[f.fareFamilyId] !== auto;
                   return (
                     <div key={f.fareFamilyId} className="grid gap-4">
                       <div className="flex items-center justify-between gap-8">
                         <span className="text-badge text-muted">
-                          {f.cabinClassName || cabinLabel(f.cabinClass)} · gợi ý{" "}
-                          {vnd(auto)}
+                          {f.cabinClassName || cabinLabel(f.cabinClass)}
+                          {multipliersReady ? ` · gợi ý ${vnd(auto)}` : ""}
                         </span>
                         {isOverridden && (
                           <span className="rounded-badge bg-warn-soft px-8 py-2 text-badge font-bold text-warn">
@@ -509,7 +520,7 @@ export default function FlightDetailView() {
                         name={`fare_${f.fareFamilyId}`}
                         type="number"
                         min={1}
-                        step={1000}
+                        step={1}
                         required
                         value={currentVal}
                         onChange={(e) =>
@@ -528,7 +539,10 @@ export default function FlightDetailView() {
               <div className="flex justify-end gap-11 mt-11">
                 <button
                   type="button"
-                  onClick={() => setEditOpen(false)}
+                  onClick={() => {
+                    setActionError(null);
+                    setEditOpen(false);
+                  }}
                   className={pillLine}
                   disabled={loading}
                 >

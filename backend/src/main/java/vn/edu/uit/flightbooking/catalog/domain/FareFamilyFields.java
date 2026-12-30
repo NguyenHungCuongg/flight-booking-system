@@ -4,6 +4,7 @@ import java.math.BigDecimal;
 
 import jakarta.validation.constraints.DecimalMax;
 import jakarta.validation.constraints.DecimalMin;
+import jakarta.validation.constraints.Digits;
 import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
@@ -19,7 +20,7 @@ public record FareFamilyFields(
 		@NotBlank @Size(max = 50) String name, @NotNull @Min(0) Integer carryOnKg,
 		@NotNull @Min(0) Integer checkedBaggageKg, @NotNull Boolean refundable, @NotNull @Min(0) Long refundFee,
 		@NotNull Boolean changeable, @NotNull @Min(0) Long changeFee,
-		@DecimalMin(value = "0.01", message = "Hệ số giá phải lớn hơn 0") @DecimalMax(value = "10.00", message = "Hệ số giá tối đa 10.00") BigDecimal priceMultiplier,
+		@DecimalMin(value = "0.01", message = "Hệ số giá phải lớn hơn 0") @DecimalMax(value = "10.00", message = "Hệ số giá tối đa 10.00") @Digits(integer = 2, fraction = 2, message = "Hệ số giá tối đa 2 chữ số thập phân") BigDecimal priceMultiplier,
 		@Size(max = 500) String benefits, @NotNull Boolean active) {
 
 	public FareFamilyFields {
