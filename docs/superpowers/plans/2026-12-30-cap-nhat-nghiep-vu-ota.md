@@ -30,7 +30,7 @@
 
 ---
 
-## Phase 1: Phân quyền động (Dynamic RBAC) & Giao diện quản trị thống nhất
+## Phase 1: Phân quyền động (Dynamic RBAC) & Giao diện quản trị thống nhất *(Hoàn thành — `a2fc9b9`, `fa14dd8`, `85b916f`, `e39fd66`)*
 
 ### Task 1: Backend Dynamic RBAC (`V2`), `AccessControlInterceptor` & `@RequirePermission`
 
@@ -70,7 +70,7 @@
     - `GET/POST /api/admin/roles`, `PUT/DELETE /api/admin/roles/{id}` (`@RequirePermission(ROLE_MANAGE)`)
     - `GET /api/admin/permissions` (returns `{ permissions: PermissionItem[], roles: RoleMatrixColumn[] }`), `PUT /api/admin/permissions` (`@RequirePermission(PERMISSION_MANAGE)`, body `{ roleId, permissionCode, granted }`)
 
-- [ ] **Step 1: Write failing integration tests in `DynamicRbacTest.java`**
+- [x] **Step 1: Write failing integration tests in `DynamicRbacTest.java`**
   Assert:
   1. `adminCanCreateCustomRoleAndAssignPermissions`: Admin creates role `PROMO_MGR` (*Quản lý khuyến mãi*), grants `VOUCHER_MANAGE` + `REPORT_VIEW`, creates user with that role → `GET /api/me` returns exact `roleCode`, `roleName`, `customer=false`, `permissions=["VOUCHER_MANAGE","REPORT_VIEW"]`; `GET /api/admin/vouchers` returns 200; `GET /api/admin/airports` returns 403 `FORBIDDEN`.
   2. `revokingPermissionOrChangingRoleAppliesImmediatelyOnExistingSession` *(Review Focus #1)*: While `PROMO_MGR` user holds an active session, Admin revokes `REPORT_VIEW` via `PUT /api/admin/permissions` → next `GET /api/admin/reports/cash-flow` with same session returns 403; Admin then changes user's `roleId` to a role with `AIRPORT_MANAGE` → next `GET /api/admin/airports` with same session returns 200.
@@ -78,27 +78,27 @@
   4. `nonAdminWithUserOrPermissionManageCannotEscalatePrivileges`: Custom role granted `USER_MANAGE` + `PERMISSION_MANAGE` cannot edit/lock/delete an `ADMIN` user (403), cannot assign `ADMIN` role (403), cannot toggle any permission on `ADMIN` column (403), cannot grant a permission they do not possess (403), and cannot revoke `PERMISSION_MANAGE` from their own role (409).
   5. `lastActiveAdminCannotBeLockedOrDemoted`: Locking or demoting the only active `ADMIN` account returns 409 `INVALID_STATE`.
 
-- [ ] **Step 2: Run test to verify it fails**
+- [x] **Step 2: Run test to verify it fails**
   Run: `cd backend; ./mvnw test -Dtest=DynamicRbacTest`
   Expected: FAIL (missing `PermissionCode`, controllers, and migration).
 
-- [ ] **Step 3: Write `V2__dynamic_rbac.sql`**
+- [x] **Step 3: Write `V2__dynamic_rbac.sql`**
   Create tables `roles`, `permissions`, `role_permissions`; seed 3 system roles (`CUSTOMER` with `is_customer=true, is_system=true`, `STAFF` with `is_system=true`, `ADMIN` with `is_admin=true, is_system=true`), all 14 `permissions` (with `locked_for_admin=true` for `USER_MANAGE`, `ROLE_MANAGE`, `PERMISSION_MANAGE`), default `role_permissions` (`ADMIN` gets all 14; `STAFF` gets `BOOKING_MANAGE`, `REFUND_MANAGE`, `FLIGHT_MANIFEST_VIEW`); add `users.role_id`, backfill from `users.role`, set `NOT NULL`, add FK `REFERENCES roles(id)`, drop old `users.role` column.
 
-- [ ] **Step 4: Implement `PermissionCode`, `@RequirePermission`, `CurrentUser`, and `SecurityConfig` in `common`**
+- [x] **Step 4: Implement `PermissionCode`, `@RequirePermission`, `CurrentUser`, and `SecurityConfig` in `common`**
   Update `SecurityConfig`: `/api/bookings/**` and `/api/reschedules/**` require `hasRole("CUSTOMER")`; `/api/staff/**` and `/api/admin/**` require authenticated non-customer (remove `RoleHierarchy` hardcoding `ADMIN > STAFF`).
 
-- [ ] **Step 5: Implement `RoleEntity`, `PermissionEntity`, `RoleService`, `PermissionService`, `AccessControlInterceptor`, and controllers in `identity`**
+- [x] **Step 5: Implement `RoleEntity`, `PermissionEntity`, `RoleService`, `PermissionService`, `AccessControlInterceptor`, and controllers in `identity`**
   In `AccessControlInterceptor`: on every authenticated `/api/**` request, load `(status, roleId, isAdmin, isCustomer)` live from DB by `user.id()`; if `LOCKED` invalidate session & throw `ACCOUNT_LOCKED`; if request path starts with `/api/staff/` or `/api/admin/`, reject if `isCustomer` (403), load live `Set<PermissionCode>` for live `roleId`, read `@RequirePermission` from handler method/class (deny-by-default if absent on `/api/staff/**` or `/api/admin/**`), and throw `FORBIDDEN` if none match. Enforce all anti-escalation and last-active-admin rules in `AccountService`, `RoleService`, `PermissionService`.
 
-- [ ] **Step 6: Annotate all existing `/api/staff/**` and `/api/admin/**` controllers with `@RequirePermission` and update `TestUsers` + existing security/user tests**
+- [x] **Step 6: Annotate all existing `/api/staff/**` and `/api/admin/**` controllers with `@RequirePermission` and update `TestUsers` + existing security/user tests**
   Map every existing staff/admin endpoint to its exact `PermissionCode` from spec §3.6. Grant read-only cross-screen lookup permissions so single-permission roles never hit 403 on dropdowns: `GET /api/staff/flights` accepts `{FLIGHT_MANIFEST_VIEW, FLIGHT_MANAGE}`, `GET /api/admin/roles` accepts `{ROLE_MANAGE, USER_MANAGE}`, `GET /api/admin/airlines/{code}/fare-families` accepts `{FARE_FAMILY_MANAGE, AIRLINE_MANAGE, FLIGHT_MANAGE}`.
 
-- [ ] **Step 7: Run full backend verification**
+- [x] **Step 7: Run full backend verification**
   Run: `cd backend; ./mvnw verify`
   Expected: All unit, integration, and `ModularityTest` tests PASS.
 
-- [ ] **Step 8: Commit**
+- [x] **Step 8: Commit**
   ```bash
   git add backend/
   git commit -m "feat(rbac): add dynamic roles, permission matrix and live access control interceptor"
@@ -130,26 +130,26 @@
   - `lib/permissions.ts`: `NAV_GROUPS` (ordered navigation registry with `permission`, `href`, `label`, `group`), `hasPermission(user, perm)`, `firstAllowedRoute(user)`
   - `WorkspaceShell({ requiredPermission?, children })`: renders left sidebar (grouped: *Vận hành*, *Danh mục & Lịch bay*, *Kinh doanh*, *Quản trị*, hiding empty groups) + mobile drawer + forbidden guard view when user lacks `requiredPermission`
 
-- [ ] **Step 1: Regenerate OpenAPI types**
+- [x] **Step 1: Regenerate OpenAPI types**
   Start backend (`dev` profile) if not running, run `cd frontend; npm run gen:api`. Verify `UserResponse`, `RoleResponse`, `PermissionMatrixResponse` appear in `src/lib/api-types.ts`.
 
-- [ ] **Step 2: Implement `frontend/src/lib/permissions.ts` and update `frontend/src/lib/api.ts` & `user-menu.tsx`**
+- [x] **Step 2: Implement `frontend/src/lib/permissions.ts` and update `frontend/src/lib/api.ts` & `user-menu.tsx`**
   Define ordered `NAV_GROUPS` matching spec §3.8; update `homeOf(user)` to return `"/bookings"` when `user.customer`, else `firstAllowedRoute(user)` (fallback `"/account"`).
 
-- [ ] **Step 3: Build `WorkspaceShell` and wire `AdminPage` & `StaffPage` to it**
+- [x] **Step 3: Build `WorkspaceShell` and wire `AdminPage` & `StaffPage` to it**
   Keep `DESIGN.md` tokens (`bg-paper`, `bg-surface`, `border-line`, `text-ink`, `text-muted`, `bg-accent-soft`, `text-accent`). Pass each screen's required `PermissionCode` so unauthorized direct URL visits render a clear Vietnamese access-denied panel with a button back to `firstAllowedRoute(user)`.
 
-- [ ] **Step 4: Build `/admin/groups` (`group-list.tsx`) and `/admin/permissions` (`permission-matrix.tsx`)**
+- [x] **Step 4: Build `/admin/groups` (`group-list.tsx`) and `/admin/permissions` (`permission-matrix.tsx`)**
   `/admin/permissions` matches the ExamFlow reference: fixed columns `Chức năng` and `Màn hình`, dynamic columns per internal role, instant checkbox save via `PUT /api/admin/permissions` with optimistic rollback on error, locked checkbox + lock icon on the 3 core `Quản trị viên` permissions (and read-only `Quản trị viên` column for non-admin actors), and exact Vietnamese footer note from spec §3.8.
 
-- [ ] **Step 5: Update `/admin/users/user-list.tsx` to load roles dynamically from `/api/admin/roles`**
+- [x] **Step 5: Update `/admin/users/user-list.tsx` to load roles dynamically from `/api/admin/roles`**
   Support creating/editing internal users with any dynamic role; prevent changing `CUSTOMER` users' role; hide `ADMIN` option when current user is not `ADMIN`.
 
-- [ ] **Step 6: Verify frontend lint & build**
+- [x] **Step 6: Verify frontend lint & build**
   Run: `cd frontend; npm run lint; npm run build`
   Expected: Zero lint errors, clean production build.
 
-- [ ] **Step 7: Commit**
+- [x] **Step 7: Commit**
   ```bash
   git add frontend/
   git commit -m "feat(ui): add unified permission-driven workspace shell, groups and permission matrix"
