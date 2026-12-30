@@ -32,7 +32,7 @@ test("Staff tra cứu booking và gửi lại email vé (UF-07)", async ({ page 
   );
 
   await loginStaff(page);
-  const nav = page.getByRole("navigation", { name: "Nhân viên" });
+  const nav = page.getByRole("navigation", { name: "Điều hướng quản trị" });
   await expect(nav.getByRole("link", { name: "Đặt chỗ" })).toHaveAttribute(
     "aria-current",
     "page",
@@ -126,7 +126,7 @@ test("Staff từ chối, duyệt rồi xác nhận hoàn thủ công (UF-02, FR-
   await expect(page.getByRole("heading", { level: 1 })).toHaveText(
     "Tra cứu đặt chỗ.",
   );
-  const nav = page.getByRole("navigation", { name: "Nhân viên" });
+  const nav = page.getByRole("navigation", { name: "Điều hướng quản trị" });
 
   // S-03: lọc chờ duyệt và nguồn khách, cũ nhất trước; mọi dòng đúng bộ lọc.
   await nav.getByRole("link", { name: "Yêu cầu hoàn" }).click();

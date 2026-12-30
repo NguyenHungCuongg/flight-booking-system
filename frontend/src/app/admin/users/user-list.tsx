@@ -58,14 +58,23 @@ export default function UserList() {
 
   const reload = () => setVersion((v) => v + 1);
 
-  const allRoles = rolesRes && "data" in rolesRes ? rolesRes.data : [];
+  const rolesLoaded = rolesRes !== undefined && "data" in rolesRes;
+  const allRoles = rolesLoaded ? rolesRes.data : [];
   const actorIsAdmin = allRoles.some(
     (r) => r.admin && r.id === currentUser?.roleId,
   );
+  const actorPermSet = new Set(currentUser?.permissions ?? []);
+  const canManageRole = (role: RoleOption | undefined) => {
+    if (!role) return false;
+    if (actorIsAdmin) return true;
+    if (role.admin) return false;
+    if (role.customer) return true;
+    return role.permissions.every((p) => actorPermSet.has(p));
+  };
   const assignableInternalRoles = allRoles.filter(
-    (r) => !r.customer && (!r.admin || actorIsAdmin),
+    (r) => !r.customer && canManageRole(r),
   );
-  const adminRoleIds = new Set(allRoles.filter((r) => r.admin).map((r) => r.id));
+  const roleById = new Map(allRoles.map((r) => [r.id, r]));
 
   const defaultCreateRoleId =
     assignableInternalRoles.find((r) => r.code === "STAFF")?.id ??
@@ -204,13 +213,16 @@ export default function UserList() {
         </button>
       </div>
 
+      {rolesRes && "error" in rolesRes && (
+        <Notice>Không thể tải danh sách nhóm người dùng: {rolesRes.error.detail}</Notice>
+      )}
       {actionError && !createOpen && !editTarget && (
         <Notice>{actionError}</Notice>
       )}
 
       <Form
         action="/admin/users"
-        key={params.toString()}
+        key={`${params.toString()}:${allRoles.length}`}
         className="grid gap-16 sm:grid-cols-[1fr_200px_170px_auto] sm:items-end"
       >
         <Field
@@ -280,8 +292,9 @@ export default function UserList() {
                 <tbody>
                   {usersRes.data.content.map((u) => {
                     const isMe = currentUser?.id === u.id;
-                    const targetIsAdmin = adminRoleIds.has(u.roleId);
-                    const restrictedAdmin = targetIsAdmin && !actorIsAdmin;
+                    const targetRole = roleById.get(u.roleId);
+                    const restrictedTarget =
+                      rolesLoaded && !canManageRole(targetRole);
                     return (
                       <tr key={u.id}>
                         <td className={td}>#{u.id}</td>
@@ -310,9 +323,9 @@ export default function UserList() {
                             >
                               (Chính bạn)
                             </span>
-                          ) : restrictedAdmin ? (
+                          ) : restrictedTarget ? (
                             <span className="text-caption text-muted">
-                              (Chỉ Quản trị viên)
+                              (Vượt quyền quản lý)
                             </span>
                           ) : (
                             <>

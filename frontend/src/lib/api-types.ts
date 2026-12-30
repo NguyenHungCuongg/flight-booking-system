@@ -1092,6 +1092,7 @@ export interface components {
             customer: boolean;
             /** Format: int64 */
             userCount: number;
+            permissions: string[];
             /** Format: date-time */
             createdAt: string;
         };

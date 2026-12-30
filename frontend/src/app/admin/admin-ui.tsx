@@ -14,7 +14,7 @@ export function AdminPage({
   requiredPermission,
   children,
 }: {
-  requiredPermission?: PermissionCode;
+  requiredPermission?: PermissionCode | readonly PermissionCode[];
   children: ReactNode;
 }) {
   return (

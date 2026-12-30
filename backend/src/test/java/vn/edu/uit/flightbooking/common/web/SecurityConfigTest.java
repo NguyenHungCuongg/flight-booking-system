@@ -103,6 +103,14 @@ class SecurityConfigTest {
 	}
 
 	@Test
+	@WithMockUser(roles = "INTERNAL")
+	void nonCurrentUserPrincipalIsRejectedOnInternalPath() throws Exception {
+		mvc.perform(get("/api/admin/airports"))
+			.andExpect(status().isForbidden())
+			.andExpect(jsonPath("$.code").value("FORBIDDEN"));
+	}
+
+	@Test
 	@WithMockUser(roles = "CUSTOMER")
 	void trailingSlashDoesNotBypassRoleCheck() throws Exception {
 		mvc.perform(get("/api/admin/settings/")).andExpect(status().isForbidden());

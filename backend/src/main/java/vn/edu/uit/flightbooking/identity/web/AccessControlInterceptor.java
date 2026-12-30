@@ -53,7 +53,14 @@ class AccessControlInterceptor implements HandlerInterceptor, WebMvcConfigurer {
 	@Override
 	public boolean preHandle(HttpServletRequest request, HttpServletResponse response, Object handler) {
 		Authentication authentication = SecurityContextHolder.getContext().getAuthentication();
-		if (authentication == null || !(authentication.getPrincipal() instanceof CurrentUser user)) {
+		String path = request.getRequestURI();
+		if (authentication == null) {
+			return true;
+		}
+		if (!(authentication.getPrincipal() instanceof CurrentUser user)) {
+			if (isInternalPath(path)) {
+				throw new BusinessException(ErrorCode.FORBIDDEN, "Bạn không có quyền thực hiện thao tác này");
+			}
 			return true;
 		}
 
@@ -67,7 +74,6 @@ class AccessControlInterceptor implements HandlerInterceptor, WebMvcConfigurer {
 			throw new BusinessException(ErrorCode.ACCOUNT_LOCKED, "Tài khoản đã bị khoá");
 		}
 
-		String path = request.getRequestURI();
 		if (isInternalPath(path)) {
 			if (state.customer()) {
 				throw new BusinessException(ErrorCode.FORBIDDEN, "Bạn không có quyền thực hiện thao tác này");

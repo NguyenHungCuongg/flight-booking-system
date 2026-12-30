@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { AdminPage, tableBox, td, th } from "../admin-ui";
 import { FormSkeleton, Notice } from "@/components/form";
 import { errorText } from "@/lib/admin";
@@ -17,7 +17,8 @@ export default function PermissionMatrix() {
 
   // Bản ghi lạc quan theo ô `${roleId}:${permissionCode}`, tránh copy props/data vào state bằng useEffect.
   const [overrides, setOverrides] = useState<Record<string, boolean>>({});
-  const [savingKey, setSavingKey] = useState<string | null>(null);
+  const [savingKeys, setSavingKeys] = useState<Record<string, boolean>>({});
+  const seqRef = useRef<Record<string, number>>({});
   const [error, setError] = useState<string | null>(null);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
 
@@ -25,7 +26,7 @@ export default function PermissionMatrix() {
 
   const actorIsAdmin = matrix
     ? matrix.roles.some((r) => r.admin && r.id === currentUser?.roleId)
-    : currentUser?.roleCode === "ADMIN";
+    : false;
 
   const togglePermission = async (
     roleId: number,
@@ -34,11 +35,14 @@ export default function PermissionMatrix() {
   ) => {
     if (!matrix) return;
     const key = `${roleId}:${permissionCode}`;
-    if (savingKey === key) return;
+    if (savingKeys[key]) return;
+
+    const seq = (seqRef.current[key] ?? 0) + 1;
+    seqRef.current[key] = seq;
 
     setError(null);
     setStatusMessage(null);
-    setSavingKey(key);
+    setSavingKeys((prev) => ({ ...prev, [key]: true }));
 
     const hadOverride = Object.prototype.hasOwnProperty.call(overrides, key);
     const prevValue = overrides[key];
@@ -55,15 +59,23 @@ export default function PermissionMatrix() {
       });
       setStatusMessage("Đã lưu thay đổi phân quyền.");
     } catch (err: unknown) {
-      setOverrides((prev) => {
-        const next = { ...prev };
-        if (hadOverride) next[key] = prevValue;
-        else delete next[key];
-        return next;
-      });
+      if (seqRef.current[key] === seq) {
+        setOverrides((prev) => {
+          const next = { ...prev };
+          if (hadOverride) next[key] = prevValue;
+          else delete next[key];
+          return next;
+        });
+      }
       setError(errorText(err as ApiError) || "Không thể cập nhật phân quyền.");
     } finally {
-      setSavingKey(null);
+      if (seqRef.current[key] === seq) {
+        setSavingKeys((prev) => {
+          const next = { ...prev };
+          delete next[key];
+          return next;
+        });
+      }
     }
   };
 
@@ -142,9 +154,8 @@ export default function PermissionMatrix() {
                       const lockedCore = role.admin && perm.lockedForAdmin;
                       const adminReadonlyForDelegate =
                         role.admin && !actorIsAdmin;
-                      const cannotGrantMissingPerm =
+                      const cannotManageMissingPerm =
                         !actorIsAdmin &&
-                        !checked &&
                         !currentUser?.permissions.includes(perm.code);
                       const cannotSelfRevoke =
                         !actorIsAdmin &&
@@ -155,16 +166,16 @@ export default function PermissionMatrix() {
                       const disabled =
                         lockedCore ||
                         adminReadonlyForDelegate ||
-                        cannotGrantMissingPerm ||
+                        cannotManageMissingPerm ||
                         cannotSelfRevoke ||
-                        savingKey === `${role.id}:${perm.code}`;
+                        Boolean(savingKeys[cellKey]);
 
                       const lockTitle = lockedCore
                         ? "Quyền quản trị cốt lõi của Quản trị viên không thể bỏ tick"
                         : adminReadonlyForDelegate
                           ? "Chỉ Quản trị viên mới được chỉnh sửa cột Quản trị viên"
-                          : cannotGrantMissingPerm
-                            ? "Bạn không thể cấp quyền mà chính mình không có"
+                          : cannotManageMissingPerm
+                            ? "Bạn không thể cấp hoặc thu hồi quyền mà chính mình không có"
                             : cannotSelfRevoke
                               ? "Không thể tự tước quyền Phân quyền khỏi nhóm của chính mình"
                               : undefined;

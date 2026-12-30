@@ -33,11 +33,11 @@ import vn.edu.uit.flightbooking.identity.domain.RoleService.RoleView;
 class AdminRoleController {
 
 	record RoleResponse(long id, String code, String name, String description, boolean system, boolean admin,
-			boolean customer, long userCount, Instant createdAt) {
+			boolean customer, long userCount, List<String> permissions, Instant createdAt) {
 
 		static RoleResponse of(RoleView v) {
 			return new RoleResponse(v.id(), v.code(), v.name(), v.description(), v.system(), v.admin(), v.customer(),
-					v.userCount(), v.createdAt());
+					v.userCount(), v.permissions(), v.createdAt());
 		}
 
 	}

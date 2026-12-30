@@ -336,7 +336,7 @@ test("A-08: Admin tìm, tạo tài khoản Staff, khoá và mở khoá; không t
   await expect(me.getByRole("button")).toHaveCount(0);
 
   const email = `staff-${Date.now()}@example.com`;
-  await page.getByRole("button", { name: "+ Tạo tài khoản Staff / Admin" }).click();
+  await page.getByRole("button", { name: "+ Tạo tài khoản nội bộ" }).click();
   const dialog = page.getByRole("dialog");
   await field(dialog, "Họ và tên").fill("Lê Văn Trực");
   await field(dialog, "Email đăng nhập").fill(email);
@@ -419,11 +419,11 @@ test("Phân quyền: khách vãng lai và Staff không dùng được /admin/**"
   await field(page, "Mật khẩu").fill("Demo@1234");
   await page.getByRole("button", { name: "Đăng nhập" }).click();
   await expect(page).toHaveURL("/admin/flights");
-  // Staff có phiên nhưng không có ROLE_ADMIN: trang vẫn có tiêu đề, dữ liệu báo 403 của backend.
-  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Chuyến bay.");
+  // Staff mặc định chỉ có 3 quyền vận hành, chưa có FLIGHT_MANAGE / USER_MANAGE -> WorkspaceShell chặn với 403.
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Không có quyền truy cập.");
   await page.goto("/admin/users");
   await expect(page.getByRole("main").getByRole("alert").first()).toContainText(
-    "Bạn không có quyền thực hiện thao tác này",
+    "hiện không được cấp quyền truy cập màn hình này",
   );
 });
 

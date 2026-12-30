@@ -10,8 +10,9 @@ import UserMenu from "./user-menu";
 import { homeOf } from "@/lib/api";
 import {
   NAV_GROUPS,
+  hasAnyPermission,
   hasPermission,
-  requiredPermissionForPath,
+  requiredPermissionsForPath,
   type PermissionCode,
 } from "@/lib/permissions";
 import { useCurrentUser } from "@/lib/use-current-user";
@@ -25,15 +26,19 @@ export default function WorkspaceShell({
   requiredPermission,
   children,
 }: {
-  requiredPermission?: PermissionCode;
+  requiredPermission?: PermissionCode | readonly PermissionCode[];
   children: ReactNode;
 }) {
   const pathname = usePathname();
   const user = useCurrentUser();
   const [drawerOpen, setDrawerOpen] = useState(false);
 
-  const effectivePermission =
-    requiredPermission ?? requiredPermissionForPath(pathname);
+  const effectivePermissions =
+    requiredPermission === undefined
+      ? requiredPermissionsForPath(pathname)
+      : Array.isArray(requiredPermission)
+        ? requiredPermission
+        : [requiredPermission];
 
   useEffect(() => {
     if (!drawerOpen) return;
@@ -54,7 +59,7 @@ export default function WorkspaceShell({
     user !== null &&
     user !== undefined &&
     !user.customer &&
-    (!effectivePermission || hasPermission(user, effectivePermission));
+    (!effectivePermissions || hasAnyPermission(user, effectivePermissions));
 
   const renderNav = (onSelect?: () => void) => (
     <nav aria-label="Điều hướng quản trị" className="grid gap-16 p-14">
@@ -191,7 +196,7 @@ export default function WorkspaceShell({
                 <FormSkeleton rows={3} />
               </div>
             ) : !hasAccess ? (
-              <section className="card grid max-w-560 gap-16 p-24">
+              <section role="alert" className="card grid max-w-560 gap-16 p-24">
                 <div className="grid gap-8">
                   <p className="text-badge font-bold tracking-wider text-danger uppercase">
                     403 — Từ chối truy cập

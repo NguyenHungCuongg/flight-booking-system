@@ -28,7 +28,7 @@ export function StaffPage({
   requiredPermission,
   children,
 }: {
-  requiredPermission?: PermissionCode;
+  requiredPermission?: PermissionCode | readonly PermissionCode[];
   children: ReactNode;
 }) {
   return (

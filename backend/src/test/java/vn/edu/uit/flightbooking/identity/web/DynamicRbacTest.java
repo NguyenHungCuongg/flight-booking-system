@@ -242,6 +242,92 @@ class DynamicRbacTest {
 		setPermission(delegateSession, delegateRoleId, "PERMISSION_MANAGE", false)
 			.andExpect(status().isConflict())
 			.andExpect(jsonPath("$.code").value("INVALID_STATE"));
+
+		// Issue #2: không được thu hồi quyền mà chính mình không sở hữu khỏi nhóm khác
+		setPermission(delegateSession, staffRoleId, "BOOKING_MANAGE", false)
+			.andExpect(status().isForbidden())
+			.andExpect(jsonPath("$.code").value("FORBIDDEN"));
+	}
+
+	@Test
+	void nonAdminUserManageCannotCreateOrModifyHigherPrivilegedNonAdminRoles() throws Exception {
+		var admin = TestUsers.loggedIn(mvc, jdbc, Role.ADMIN);
+		long staffRoleId = roleIdByCode("STAFF");
+
+		// Nhóm chỉ có USER_MANAGE (không có quyền vận hành/báo cáo nào khác)
+		long hrRoleId = createRole(admin.session(), "HR_ONLY", "Nhân sự chỉ quản lý user", "Chỉ có USER_MANAGE");
+		setPermission(admin.session(), hrRoleId, "USER_MANAGE", true).andExpect(status().isNoContent());
+
+		// Nhóm rỗng (0 quyền — là tập con của HR_ONLY)
+		long emptyRoleId = createRole(admin.session(), "EMPTY_ROLE", "Nhóm chưa cấp quyền", "Không có quyền");
+
+		String hrEmail = TestUsers.randomEmail();
+		long hrUserId = createUserWithRole(admin.session(), hrEmail, hrRoleId);
+		MockHttpSession hrSession = TestUsers.login(mvc, hrEmail, TestUsers.PASSWORD);
+
+		long existingStaffId = createUserWithRole(admin.session(), TestUsers.randomEmail(), staffRoleId);
+		long existingEmptyId = createUserWithRole(admin.session(), TestUsers.randomEmail(), emptyRoleId);
+
+		// Không được tạo user mới vào nhóm có quyền mình không sở hữu (STAFF có BOOKING_MANAGE, ...)
+		mvc.perform(post("/api/admin/users").with(csrf(mvc)).session(hrSession)
+				.contentType(MediaType.APPLICATION_JSON)
+				.content("""
+						{"email": "esc-staff@test.local", "password": "%s", "fullName": "Escalate Staff",
+						 "phone": "0912345678", "roleId": %d}
+						""".formatted(TestUsers.PASSWORD, staffRoleId)))
+			.andExpect(status().isForbidden())
+			.andExpect(jsonPath("$.code").value("FORBIDDEN"));
+
+		// Không được sửa user từ nhóm rỗng lên STAFF
+		mvc.perform(put("/api/admin/users/{id}", existingEmptyId).with(csrf(mvc)).session(hrSession)
+				.contentType(MediaType.APPLICATION_JSON)
+				.content("""
+						{"fullName": "Escalate", "phone": "0912345678", "roleId": %d}
+						""".formatted(staffRoleId)))
+			.andExpect(status().isForbidden())
+			.andExpect(jsonPath("$.code").value("FORBIDDEN"));
+
+		// Không được sửa / khoá / xoá user đang thuộc nhóm có quyền mình không sở hữu (STAFF)
+		mvc.perform(put("/api/admin/users/{id}", existingStaffId).with(csrf(mvc)).session(hrSession)
+				.contentType(MediaType.APPLICATION_JSON)
+				.content("""
+						{"fullName": "Demote Staff", "phone": "0912345678", "roleId": %d}
+						""".formatted(emptyRoleId)))
+			.andExpect(status().isForbidden())
+			.andExpect(jsonPath("$.code").value("FORBIDDEN"));
+
+		mvc.perform(patch("/api/admin/users/{id}/status", existingStaffId).with(csrf(mvc)).session(hrSession)
+				.contentType(MediaType.APPLICATION_JSON)
+				.content("""
+						{"status": "LOCKED"}
+						"""))
+			.andExpect(status().isForbidden())
+			.andExpect(jsonPath("$.code").value("FORBIDDEN"));
+
+		mvc.perform(delete("/api/admin/users/{id}", existingStaffId).with(csrf(mvc)).session(hrSession))
+			.andExpect(status().isForbidden())
+			.andExpect(jsonPath("$.code").value("FORBIDDEN"));
+
+		// Tự sửa mình sang nhóm khác có thêm quyền cũng bị chặn (403)
+		long superNonAdminRoleId = createRole(admin.session(), "SUPER_DELEGATE", "Siêu ủy quyền", "Có thêm VOUCHER_MANAGE");
+		setPermission(admin.session(), superNonAdminRoleId, "USER_MANAGE", true).andExpect(status().isNoContent());
+		setPermission(admin.session(), superNonAdminRoleId, "VOUCHER_MANAGE", true).andExpect(status().isNoContent());
+		mvc.perform(put("/api/admin/users/{id}", hrUserId).with(csrf(mvc)).session(hrSession)
+				.contentType(MediaType.APPLICATION_JSON)
+				.content("""
+						{"fullName": "Self Escalate", "phone": "0912345678", "roleId": %d}
+						""".formatted(superNonAdminRoleId)))
+			.andExpect(status().isForbidden())
+			.andExpect(jsonPath("$.code").value("FORBIDDEN"));
+
+		// Tạo và quản lý user trong nhóm có tập quyền là tập con (EMPTY_ROLE) vẫn thành công bình thường
+		mvc.perform(post("/api/admin/users").with(csrf(mvc)).session(hrSession)
+				.contentType(MediaType.APPLICATION_JSON)
+				.content("""
+						{"email": "ok-empty@test.local", "password": "%s", "fullName": "OK User",
+						 "phone": "0912345678", "roleId": %d}
+						""".formatted(TestUsers.PASSWORD, emptyRoleId)))
+			.andExpect(status().isCreated());
 	}
 
 	@Test

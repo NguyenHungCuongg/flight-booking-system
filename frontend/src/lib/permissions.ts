@@ -19,7 +19,13 @@ export type PermissionCode =
 export type NavItem = {
   href: string;
   label: string;
+  /** Quyền hiển thị mục này trên sidebar. */
   permission: PermissionCode;
+  /**
+   * Danh sách quyền hợp lệ để mở route (ngữ nghĩa OR, khớp @RequirePermission ở backend).
+   * Mặc định chỉ gồm `[permission]`.
+   */
+  accessPermissions?: readonly PermissionCode[];
 };
 
 export type NavGroup = {
@@ -43,6 +49,8 @@ export const NAV_GROUPS: readonly NavGroup[] = [
         href: "/staff/flights",
         label: "Hành khách chuyến bay",
         permission: "FLIGHT_MANIFEST_VIEW",
+        // FlightController cho phép cả FLIGHT_MANIFEST_VIEW và FLIGHT_MANAGE xem danh sách & manifest hành khách.
+        accessPermissions: ["FLIGHT_MANIFEST_VIEW", "FLIGHT_MANAGE"],
       },
     ],
   },
@@ -100,12 +108,25 @@ export function firstAllowedRoute(user: User | null | undefined): string {
   return first ? first.href : "/account";
 }
 
-/** Suy ra mã quyền yêu cầu từ đường dẫn hiện tại (khớp cả trang con như /admin/flights/123). */
-export function requiredPermissionForPath(
+/**
+ * Suy ra danh sách quyền hợp lệ (ngữ nghĩa OR) từ đường dẫn hiện tại (khớp cả trang con như /admin/flights/123
+ * hoặc /staff/flights/12/passengers).
+ */
+export function requiredPermissionsForPath(
   pathname: string,
-): PermissionCode | undefined {
+): readonly PermissionCode[] | undefined {
   const hit = ALL_ITEMS.find(
     (item) => pathname === item.href || pathname.startsWith(`${item.href}/`),
   );
-  return hit?.permission;
+  if (!hit) return undefined;
+  return hit.accessPermissions ?? [hit.permission];
+}
+
+export function canAccessPath(
+  user: User | null | undefined,
+  pathname: string,
+): boolean {
+  if (!user || user.customer) return false;
+  const required = requiredPermissionsForPath(pathname);
+  return !required || hasAnyPermission(user, required);
 }

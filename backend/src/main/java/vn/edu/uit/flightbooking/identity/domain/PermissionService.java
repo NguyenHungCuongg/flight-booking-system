@@ -146,9 +146,9 @@ public class PermissionService {
 		}
 
 		if (!actorIsAdmin) {
-			if (granted && !permissionsOfRole(actor.getRole().getId()).contains(permissionCode)) {
+			if (!permissionsOfRole(actor.getRole().getId()).contains(permissionCode)) {
 				throw new BusinessException(ErrorCode.FORBIDDEN,
-						"Bạn không thể cấp quyền chức năng mà chính mình không sở hữu");
+						"Bạn không thể cấp hoặc thu hồi quyền chức năng mà chính mình không sở hữu");
 			}
 			if (!granted && targetRole.getId().equals(actor.getRole().getId())
 					&& permissionCode == PermissionCode.PERMISSION_MANAGE) {

@@ -21,18 +21,21 @@ import vn.edu.uit.flightbooking.identity.infra.UserRepository;
 public class RoleService {
 
 	public record RoleView(long id, String code, String name, String description, boolean system, boolean admin,
-			boolean customer, long userCount, Instant createdAt) {
+			boolean customer, long userCount, List<String> permissions, Instant createdAt) {
 	}
 
 	private final RoleRepository roles;
 
 	private final UserRepository users;
 
+	private final PermissionService permissions;
+
 	private final JdbcClient jdbc;
 
-	RoleService(RoleRepository roles, UserRepository users, JdbcClient jdbc) {
+	RoleService(RoleRepository roles, UserRepository users, PermissionService permissions, JdbcClient jdbc) {
 		this.roles = roles;
 		this.users = users;
+		this.permissions = permissions;
 		this.jdbc = jdbc;
 	}
 
@@ -52,7 +55,12 @@ public class RoleService {
 					.toList()
 				: roles.findInternalRoles();
 		Map<Long, Long> counts = userCountsByRole();
-		return list.stream().map(r -> toView(r, counts.getOrDefault(r.getId(), 0L))).toList();
+		Map<Long, List<String>> permsByRole = permissions.permissionCodesByRoleIds(
+				list.stream().filter(r -> !r.isCustomer()).map(RoleEntity::getId).toList());
+		return list.stream()
+			.map(r -> toView(r, counts.getOrDefault(r.getId(), 0L),
+					r.isCustomer() ? List.of() : permsByRole.getOrDefault(r.getId(), List.of())))
+			.toList();
 	}
 
 	@Transactional(readOnly = true)
@@ -83,7 +91,7 @@ public class RoleService {
 		role.setCustomer(false);
 		try {
 			RoleEntity saved = roles.saveAndFlush(role);
-			return toView(saved, 0L);
+			return toView(saved, 0L, List.of());
 		}
 		catch (DataIntegrityViolationException e) {
 			throw new BusinessException(ErrorCode.INVALID_STATE, "Mã hoặc tên nhóm người dùng đã tồn tại");
@@ -110,7 +118,7 @@ public class RoleService {
 		role.setDescription(normalizeDescription(rawDescription));
 		try {
 			RoleEntity saved = roles.saveAndFlush(role);
-			return toView(saved, users.countByRoleId(roleId));
+			return toView(saved, users.countByRoleId(roleId), permissions.permissionCodesOfRole(roleId));
 		}
 		catch (DataIntegrityViolationException e) {
 			throw new BusinessException(ErrorCode.INVALID_STATE, "Tên nhóm người dùng đã tồn tại");
@@ -149,9 +157,9 @@ public class RoleService {
 		return map;
 	}
 
-	private static RoleView toView(RoleEntity r, long userCount) {
+	private static RoleView toView(RoleEntity r, long userCount, List<String> permissions) {
 		return new RoleView(r.getId(), r.getCode(), r.getName(), r.getDescription(), r.isSystem(), r.isAdmin(),
-				r.isCustomer(), userCount, r.getCreatedAt());
+				r.isCustomer(), userCount, permissions, r.getCreatedAt());
 	}
 
 	private static String normalizeDescription(String description) {

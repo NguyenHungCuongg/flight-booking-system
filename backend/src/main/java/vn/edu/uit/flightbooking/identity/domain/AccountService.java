@@ -2,6 +2,7 @@ package vn.edu.uit.flightbooking.identity.domain;
 
 import java.util.Locale;
 import java.util.Optional;
+import java.util.Set;
 
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.data.domain.Page;
@@ -56,10 +57,8 @@ public class AccountService {
 		if (targetRole.isCustomer()) {
 			throw BusinessException.invalidField("roleId", "Chỉ tạo được tài khoản nội bộ ở màn hình quản trị");
 		}
-		if (targetRole.isAdmin() && !actor.getRole().isAdmin()) {
-			throw new BusinessException(ErrorCode.FORBIDDEN,
-					"Chỉ Quản trị viên mới được gán nhóm Quản trị viên");
-		}
+		assertCanManageRole(actor, targetRole,
+				"Bạn không thể tạo tài khoản thuộc nhóm có quyền vượt quá quyền của mình");
 		return create(email, password, fullName, phone, targetRole);
 	}
 
@@ -133,14 +132,14 @@ public class AccountService {
 		}
 		User actor = get(actorId);
 		User target = get(userId);
-		if (target.getRole().isAdmin() && !actor.getRole().isAdmin()) {
-			throw new BusinessException(ErrorCode.FORBIDDEN,
-					"Chỉ Quản trị viên mới được khoá hoặc mở khoá tài khoản Quản trị viên");
-		}
-		if (target.getRole().isAdmin() && target.getStatus() == UserStatus.ACTIVE && status == UserStatus.LOCKED
-				&& users.countActiveAdmins() <= 1) {
-			throw new BusinessException(ErrorCode.INVALID_STATE,
-					"Không thể khoá tài khoản Quản trị viên hoạt động cuối cùng");
+		assertCanManageRole(actor, target.getRole(),
+				"Bạn không thể khoá hoặc mở khoá tài khoản thuộc nhóm có quyền vượt quá quyền của mình");
+		if (target.getRole().isAdmin() && target.getStatus() == UserStatus.ACTIVE && status == UserStatus.LOCKED) {
+			roles.lockAdminRoles();
+			if (users.countActiveAdmins() <= 1) {
+				throw new BusinessException(ErrorCode.INVALID_STATE,
+						"Không thể khoá tài khoản Quản trị viên hoạt động cuối cùng");
+			}
 		}
 		target.setStatus(status);
 		return target;
@@ -155,14 +154,10 @@ public class AccountService {
 			.orElseThrow(() -> BusinessException.invalidField("roleId", "Nhóm người dùng không tồn tại"));
 
 		boolean actorIsAdmin = actor.getRole().isAdmin();
-		if (target.getRole().isAdmin() && !actorIsAdmin) {
-			throw new BusinessException(ErrorCode.FORBIDDEN,
-					"Chỉ Quản trị viên mới được sửa tài khoản thuộc nhóm Quản trị viên");
-		}
-		if (newRole.isAdmin() && !actorIsAdmin) {
-			throw new BusinessException(ErrorCode.FORBIDDEN,
-					"Chỉ Quản trị viên mới được gán nhóm Quản trị viên");
-		}
+		assertCanManageRole(actor, target.getRole(),
+				"Bạn không thể sửa tài khoản thuộc nhóm có quyền vượt quá quyền của mình");
+		assertCanManageRole(actor, newRole,
+				"Bạn không thể gán nhóm có quyền vượt quá quyền của mình");
 		if (target.getRole().isCustomer() != newRole.isCustomer()) {
 			throw new BusinessException(ErrorCode.INVALID_STATE,
 					"Không thể chuyển đổi giữa tài khoản khách hàng và tài khoản nội bộ");
@@ -177,10 +172,12 @@ public class AccountService {
 						"Bạn không thể tự đổi sang nhóm làm mất quyền Quản lý người dùng");
 			}
 		}
-		if (target.getRole().isAdmin() && target.getStatus() == UserStatus.ACTIVE && !newRole.isAdmin()
-				&& users.countActiveAdmins() <= 1) {
-			throw new BusinessException(ErrorCode.INVALID_STATE,
-					"Không thể hạ quyền tài khoản Quản trị viên hoạt động cuối cùng");
+		if (target.getRole().isAdmin() && target.getStatus() == UserStatus.ACTIVE && !newRole.isAdmin()) {
+			roles.lockAdminRoles();
+			if (users.countActiveAdmins() <= 1) {
+				throw new BusinessException(ErrorCode.INVALID_STATE,
+						"Không thể hạ quyền tài khoản Quản trị viên hoạt động cuối cùng");
+			}
 		}
 
 		target.setFullName(fullName);
@@ -197,13 +194,14 @@ public class AccountService {
 		}
 		User actor = get(actorId);
 		User target = get(userId);
-		if (target.getRole().isAdmin() && !actor.getRole().isAdmin()) {
-			throw new BusinessException(ErrorCode.FORBIDDEN,
-					"Chỉ Quản trị viên mới được xoá tài khoản Quản trị viên");
-		}
-		if (target.getRole().isAdmin() && target.getStatus() == UserStatus.ACTIVE && users.countActiveAdmins() <= 1) {
-			throw new BusinessException(ErrorCode.INVALID_STATE,
-					"Không thể xoá tài khoản Quản trị viên hoạt động cuối cùng");
+		assertCanManageRole(actor, target.getRole(),
+				"Bạn không thể xoá tài khoản thuộc nhóm có quyền vượt quá quyền của mình");
+		if (target.getRole().isAdmin() && target.getStatus() == UserStatus.ACTIVE) {
+			roles.lockAdminRoles();
+			if (users.countActiveAdmins() <= 1) {
+				throw new BusinessException(ErrorCode.INVALID_STATE,
+						"Không thể xoá tài khoản Quản trị viên hoạt động cuối cùng");
+			}
 		}
 		try {
 			users.delete(target);
@@ -212,6 +210,23 @@ public class AccountService {
 		catch (DataIntegrityViolationException e) {
 			throw new BusinessException(ErrorCode.RESOURCE_IN_USE,
 					"Tài khoản đã có dữ liệu liên quan nên không xoá được, hãy khoá tài khoản");
+		}
+	}
+
+	/** Chống leo thang đặc quyền: tài khoản không phải ADMIN chỉ được quản lý/gán nhóm có tập quyền là tập con của mình. */
+	private void assertCanManageRole(User actor, RoleEntity targetRole, String message) {
+		if (actor.getRole().isAdmin()) {
+			return;
+		}
+		if (targetRole.isAdmin()) {
+			throw new BusinessException(ErrorCode.FORBIDDEN, message);
+		}
+		if (!targetRole.isCustomer()) {
+			Set<PermissionCode> actorPerms = permissions.permissionsOfRole(actor.getRole().getId());
+			Set<PermissionCode> targetPerms = permissions.permissionsOfRole(targetRole.getId());
+			if (!actorPerms.containsAll(targetPerms)) {
+				throw new BusinessException(ErrorCode.FORBIDDEN, message);
+			}
 		}
 	}
 
