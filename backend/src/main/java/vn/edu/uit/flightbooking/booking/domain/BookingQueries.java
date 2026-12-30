@@ -21,7 +21,6 @@ import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-import vn.edu.uit.flightbooking.catalog.CabinClass;
 import vn.edu.uit.flightbooking.identity.UserApi;
 import vn.edu.uit.flightbooking.identity.UserSummary;
 
@@ -59,9 +58,9 @@ public class BookingQueries {
 
 	/** Quy định gói giá là snapshot lúc giữ chỗ (BR-24); {@code discount}: phần mức giảm của chiều (BR-33). */
 	public record JourneyView(Direction direction, String status, String airlineCode, String fareFamilyName,
-			CabinClass cabinClass, int carryOnKg, int checkedBaggageKg, boolean refundable, long refundFee,
-			boolean changeable, long changeFee, long discount, List<SegmentView> segments,
-			List<BaggageView> baggage) {
+			String cabinClass, String cabinClassName, String benefits, int carryOnKg, int checkedBaggageKg,
+			boolean refundable, long refundFee, boolean changeable, long changeFee, long discount,
+			List<SegmentView> segments, List<BaggageView> baggage) {
 	}
 
 	/** {@code ticketNumber} là {@code null} cho tới khi xuất vé. */
@@ -125,12 +124,13 @@ public class BookingQueries {
 	}
 
 	private record JourneyRow(long id, Direction direction, String status, String airlineCode, String fareFamilyName,
-			CabinClass cabinClass, int carryOnKg, int checkedBaggageKg, boolean refundable, long refundFee,
-			boolean changeable, long changeFee, long discount) {
+			String cabinClass, String cabinClassName, String benefits, int carryOnKg, int checkedBaggageKg,
+			boolean refundable, long refundFee, boolean changeable, long changeFee, long discount) {
 
 		JourneyView view(List<SegmentView> segments, List<BaggageView> baggage) {
-			return new JourneyView(direction, status, airlineCode, fareFamilyName, cabinClass, carryOnKg,
-					checkedBaggageKg, refundable, refundFee, changeable, changeFee, discount, segments, baggage);
+			return new JourneyView(direction, status, airlineCode, fareFamilyName, cabinClass, cabinClassName, benefits,
+					carryOnKg, checkedBaggageKg, refundable, refundFee, changeable, changeFee, discount, segments,
+					baggage);
 		}
 
 	}
@@ -189,11 +189,14 @@ public class BookingQueries {
 			""";
 
 	private static final String JOURNEYS = """
-			SELECT id, direction, status, airline_code, fare_family_name, cabin_class, carry_on_kg, checked_baggage_kg,
-			       refundable, refund_fee, changeable, change_fee, discount_amount
-			FROM booking_journeys
-			WHERE booking_id = :id
-			ORDER BY direction
+			SELECT j.id, j.direction, j.status, j.airline_code, j.fare_family_name, j.cabin_class,
+			       CASE WHEN j.cabin_class_name <> '' THEN j.cabin_class_name ELSE cc.name END AS cabin_class_name,
+			       j.benefits, j.carry_on_kg, j.checked_baggage_kg,
+			       j.refundable, j.refund_fee, j.changeable, j.change_fee, j.discount_amount
+			FROM booking_journeys j
+			LEFT JOIN cabin_classes cc ON cc.code = j.cabin_class
+			WHERE j.booking_id = :id
+			ORDER BY j.direction
 			""";
 
 	private static final String SEGMENTS = """
@@ -456,8 +459,8 @@ public class BookingQueries {
 
 	private static JourneyRow journey(ResultSet rs, int rowNum) throws SQLException {
 		return new JourneyRow(rs.getLong("id"), Direction.valueOf(rs.getString("direction")), rs.getString("status"),
-				rs.getString("airline_code"), rs.getString("fare_family_name"),
-				CabinClass.valueOf(rs.getString("cabin_class")), rs.getInt("carry_on_kg"),
+				rs.getString("airline_code"), rs.getString("fare_family_name"), rs.getString("cabin_class"),
+				rs.getString("cabin_class_name"), rs.getString("benefits"), rs.getInt("carry_on_kg"),
 				rs.getInt("checked_baggage_kg"), rs.getBoolean("refundable"), rs.getLong("refund_fee"),
 				rs.getBoolean("changeable"), rs.getLong("change_fee"), rs.getLong("discount_amount"));
 	}

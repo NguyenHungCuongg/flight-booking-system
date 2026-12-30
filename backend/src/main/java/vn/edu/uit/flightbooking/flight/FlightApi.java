@@ -16,7 +16,6 @@ import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-import vn.edu.uit.flightbooking.catalog.CabinClass;
 import vn.edu.uit.flightbooking.common.BusinessException;
 import vn.edu.uit.flightbooking.common.ErrorCode;
 import vn.edu.uit.flightbooking.common.SettingKey;
@@ -35,9 +34,10 @@ public class FlightApi {
 	public record JourneyChoice(List<Long> flightIds, long fareFamilyId) {
 	}
 
-	/** Quy định của gói giá lúc báo giá, để giữ chỗ chốt lại (BR-24). */
-	public record FareSnapshot(long fareFamilyId, String name, CabinClass cabinClass, int carryOnKg,
-			int checkedBaggageKg, boolean refundable, long refundFee, boolean changeable, long changeFee) {
+	/** Quy định của gói giá lúc báo giá, để giữ chỗ chốt lại (BR-24, spec §3.9–3.10). */
+	public record FareSnapshot(long fareFamilyId, String name, String cabinClass, String cabinClassName,
+			int carryOnKg, int checkedBaggageKg, boolean refundable, long refundFee, boolean changeable,
+			long changeFee, String benefits) {
 	}
 
 	/**
@@ -79,10 +79,12 @@ public class FlightApi {
 			""";
 
 	private static final String FAMILY = """
-			SELECT id, airline_code, cabin_class, name, carry_on_kg, checked_baggage_kg,
-			       refundable, refund_fee, changeable, change_fee, active
-			FROM fare_families
-			WHERE id = :id
+			SELECT ff.id, ff.airline_code, ff.cabin_class, cc.name AS cabin_class_name, ff.name,
+			       ff.carry_on_kg, ff.checked_baggage_kg, ff.refundable, ff.refund_fee,
+			       ff.changeable, ff.change_fee, ff.benefits, ff.active
+			FROM fare_families ff
+			JOIN cabin_classes cc ON cc.code = ff.cabin_class
+			WHERE ff.id = :id
 			""";
 
 	/** Q-06 cho một gói, kèm số ghế còn trong hạng ghế của gói (BR-06). */
@@ -174,7 +176,7 @@ public class FlightApi {
 			throw notBookable("Gói giá %s đã ngừng bán".formatted(fare.name()));
 		}
 		Map<Long, Fare> fares = jdbc.sql(FARES)
-			.param("cabin", fare.cabinClass().name())
+			.param("cabin", fare.cabinClass())
 			.param("fareFamilyId", fare.fareFamilyId())
 			.param("ids", ids)
 			.query(FlightApi::fare)
@@ -246,9 +248,9 @@ public class FlightApi {
 
 	private static Family family(ResultSet rs, int rowNum) throws SQLException {
 		FareSnapshot snapshot = new FareSnapshot(rs.getLong("id"), rs.getString("name"),
-				CabinClass.valueOf(rs.getString("cabin_class")), rs.getInt("carry_on_kg"),
+				rs.getString("cabin_class"), rs.getString("cabin_class_name"), rs.getInt("carry_on_kg"),
 				rs.getInt("checked_baggage_kg"), rs.getBoolean("refundable"), rs.getLong("refund_fee"),
-				rs.getBoolean("changeable"), rs.getLong("change_fee"));
+				rs.getBoolean("changeable"), rs.getLong("change_fee"), rs.getString("benefits"));
 		return new Family(snapshot, rs.getString("airline_code"), rs.getBoolean("active"));
 	}
 

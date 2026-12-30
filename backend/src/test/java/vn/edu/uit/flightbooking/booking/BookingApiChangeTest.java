@@ -29,7 +29,6 @@ import vn.edu.uit.flightbooking.IntegrationTest;
 import vn.edu.uit.flightbooking.TestUsers;
 import vn.edu.uit.flightbooking.booking.BookingApi.ChangeRef;
 import vn.edu.uit.flightbooking.booking.domain.BookingService;
-import vn.edu.uit.flightbooking.catalog.CabinClass;
 import vn.edu.uit.flightbooking.common.Role;
 import vn.edu.uit.flightbooking.flight.FlightApi;
 import vn.edu.uit.flightbooking.flight.FlightApi.JourneyChoice;
@@ -85,7 +84,7 @@ class BookingApiChangeTest {
 		assertThat(back.origin()).isEqualTo("QHE");
 		assertThat(back.destination()).isEqualTo("QHA");
 		assertThat(back.fareFamilyId()).isEqualTo(trip.catalog().economyFare());
-		assertThat(back.cabinClass()).isEqualTo(CabinClass.ECONOMY);
+		assertThat(back.cabinClass()).isEqualTo("ECONOMY");
 		assertThat(List.of(back.adults(), back.children(), back.infants())).containsExactly(1, 0, 0);
 		assertThat(back.fareTotal()).isEqualTo(2_160_000);
 		assertThat(back.departAfter()).isEqualTo(arrival(trip.secondLeg()));

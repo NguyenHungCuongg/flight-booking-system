@@ -7,7 +7,6 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
-import vn.edu.uit.flightbooking.catalog.CabinClass;
 import vn.edu.uit.flightbooking.flight.FlightApi.PricedSegment;
 import vn.edu.uit.flightbooking.flight.SeatInventory;
 
@@ -60,11 +59,11 @@ public class BookingChanges {
 	@Transactional(propagation = Propagation.MANDATORY)
 	public void hold(long journeyId, long rescheduleId, List<PricedSegment> segments, int childPercent,
 			int infantPercent) {
-		record Journey(long bookingId, CabinClass cabin) {
+		record Journey(long bookingId, String cabin) {
 		}
 		Journey journey = jdbc.sql("SELECT booking_id, cabin_class FROM booking_journeys WHERE id = ?")
 			.param(journeyId)
-			.query((rs, n) -> new Journey(rs.getLong("booking_id"), CabinClass.valueOf(rs.getString("cabin_class"))))
+			.query((rs, n) -> new Journey(rs.getLong("booking_id"), rs.getString("cabin_class")))
 			.single();
 		List<Passenger> passengers = jdbc.sql("SELECT id, type FROM passengers WHERE booking_id = ? ORDER BY id")
 			.param(journey.bookingId())

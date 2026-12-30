@@ -23,7 +23,6 @@ import vn.edu.uit.flightbooking.booking.domain.BookingRequest.ContactRequest;
 import vn.edu.uit.flightbooking.booking.domain.BookingRequest.PassengerRequest;
 import vn.edu.uit.flightbooking.booking.domain.Quote.BaggageLine;
 import vn.edu.uit.flightbooking.booking.domain.Quote.JourneyQuote;
-import vn.edu.uit.flightbooking.catalog.CabinClass;
 import vn.edu.uit.flightbooking.common.BusinessException;
 import vn.edu.uit.flightbooking.common.ErrorCode;
 import vn.edu.uit.flightbooking.common.SettingKey;
@@ -50,7 +49,7 @@ public class BookingService {
 	public record Created(String code, BookingStatus status, OffsetDateTime holdExpiresAt, Quote quote) {
 	}
 
-	private record Hold(long flightId, CabinClass cabin) {
+	private record Hold(long flightId, String cabin) {
 	}
 
 	/** Mã trùng thì không thêm dòng nào (sinh mã khác); vi phạm {@code uq_bookings_voucher_user} vẫn báo lỗi. */
@@ -65,10 +64,10 @@ public class BookingService {
 
 	private static final String INSERT_JOURNEY = """
 			INSERT INTO booking_journeys (booking_id, direction, airline_code, fare_family_id, fare_family_name,
-			                              cabin_class, carry_on_kg, checked_baggage_kg, refundable, refund_fee,
-			                              changeable, change_fee, discount_amount)
-			VALUES (:bookingId, :direction, :airlineCode, :fareFamilyId, :name, :cabin, :carryOnKg, :checkedBaggageKg,
-			        :refundable, :refundFee, :changeable, :changeFee, :discount)
+			                              cabin_class, cabin_class_name, benefits, carry_on_kg, checked_baggage_kg,
+			                              refundable, refund_fee, changeable, change_fee, discount_amount)
+			VALUES (:bookingId, :direction, :airlineCode, :fareFamilyId, :name, :cabin, :cabinName, :benefits,
+			        :carryOnKg, :checkedBaggageKg, :refundable, :refundFee, :changeable, :changeFee, :discount)
 			RETURNING id
 			""";
 
@@ -283,7 +282,7 @@ public class BookingService {
 			.single();
 	}
 
-	/** Chốt quy định gói giá và mức giảm của chiều (BR-24, BR-33). */
+	/** Chốt quy định gói giá và mức giảm của chiều (BR-24, BR-33, spec §3.9–3.10). */
 	private long insertJourney(long bookingId, JourneyQuote journey) {
 		FareSnapshot fare = journey.itinerary().fare();
 		return jdbc.sql(INSERT_JOURNEY)
@@ -292,7 +291,9 @@ public class BookingService {
 			.param("airlineCode", journey.itinerary().airlineCode())
 			.param("fareFamilyId", fare.fareFamilyId())
 			.param("name", fare.name())
-			.param("cabin", fare.cabinClass().name())
+			.param("cabin", fare.cabinClass())
+			.param("cabinName", fare.cabinClassName())
+			.param("benefits", fare.benefits())
 			.param("carryOnKg", fare.carryOnKg())
 			.param("checkedBaggageKg", fare.checkedBaggageKg())
 			.param("refundable", fare.refundable())

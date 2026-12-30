@@ -6,7 +6,6 @@ import java.time.LocalDate;
 import java.time.OffsetDateTime;
 import java.time.ZoneId;
 import java.util.ArrayList;
-import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -19,27 +18,27 @@ import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-import vn.edu.uit.flightbooking.catalog.CabinClass;
-
 /**
  * Danh sách và chi tiết chuyến (FR-91), manifest (FR-72). Chỉ đọc. Đọc thẳng bảng {@code airports},
- * {@code fare_families} (catalog) và {@code booking_segments}, {@code booking_journeys}, {@code bookings},
- * {@code tickets}, {@code passengers} (booking) bằng SQL để lấy múi giờ, tên gói, số booking và danh sách khách, giống
- * cách module report đọc dữ liệu.
+ * {@code fare_families}, {@code cabin_classes} (catalog) và {@code booking_segments}, {@code booking_journeys},
+ * {@code bookings}, {@code tickets}, {@code passengers} (booking) bằng SQL để lấy múi giờ, tên gói, số booking và
+ * danh sách khách, giống cách module report đọc dữ liệu.
  */
 @Service
 public class FlightQueries {
 
-	public record CabinView(CabinClass cabinClass, int totalSeats, int availableSeats) {
+	public record CabinView(String cabinClass, String cabinClassName, int totalSeats, int availableSeats) {
 	}
 
-	/** Giờ theo múi giờ của sân bay tương ứng, kèm tên múi giờ IANA (TDD §5.1). Hạng ghế theo thứ tự của enum. */
+	/** Giờ theo múi giờ của sân bay tương ứng, kèm tên múi giờ IANA (TDD §5.1). Hạng ghế theo thứ tự hiển thị của danh mục. */
 	public record FlightView(long id, String airlineCode, String flightNumber, String departureAirport,
 			String arrivalAirport, OffsetDateTime departureTime, String departureTimezone, OffsetDateTime arrivalTime,
-			String arrivalTimezone, String aircraftModel, FlightStatus status, List<CabinView> cabins) {
+			String arrivalTimezone, String aircraftModel, Long basePrice, FlightStatus status,
+			List<CabinView> cabins) {
 	}
 
-	public record FareView(long fareFamilyId, String fareFamilyName, CabinClass cabinClass, long price) {
+	public record FareView(long fareFamilyId, String fareFamilyName, String cabinClass, String cabinClassName,
+			long price) {
 	}
 
 	/** Màn hình A-06. {@code bookingCount}: số booking từng có chặng trên chuyến, ở mọi trạng thái (BR-82). */
@@ -47,7 +46,7 @@ public class FlightQueries {
 	}
 
 	public record ManifestPassenger(String bookingCode, String lastName, String firstName, String type,
-			String ticketNumber, CabinClass cabinClass, String contactPhone, String contactEmail) {
+			String ticketNumber, String cabinClass, String cabinClassName, String contactPhone, String contactEmail) {
 	}
 
 	public record Manifest(FlightView flight, List<ManifestPassenger> passengers) {
@@ -56,7 +55,7 @@ public class FlightQueries {
 	private static final String SELECT_FLIGHT = """
 			SELECT f.id, f.airline_code, f.flight_number, f.departure_airport, f.arrival_airport,
 			       f.departure_time, dep.timezone AS departure_timezone,
-			       f.arrival_time, arr.timezone AS arrival_timezone, f.aircraft_model, f.status
+			       f.arrival_time, arr.timezone AS arrival_timezone, f.aircraft_model, f.base_price, f.status
 			FROM flights f
 			JOIN airports dep ON dep.code = f.departure_airport
 			JOIN airports arr ON arr.code = f.arrival_airport
@@ -114,17 +113,17 @@ public class FlightQueries {
 			.findFirst()
 			.orElseThrow(FlightService::notFound);
 		List<FareView> fares = jdbc.sql("""
-				SELECT ff.fare_family_id, fam.name, fam.cabin_class, ff.price
-				FROM flight_fares ff JOIN fare_families fam ON fam.id = ff.fare_family_id
+				SELECT ff.fare_family_id, fam.name, fam.cabin_class, cc.name AS cabin_class_name, ff.price
+				FROM flight_fares ff
+				JOIN fare_families fam ON fam.id = ff.fare_family_id
+				JOIN cabin_classes cc ON cc.code = fam.cabin_class
 				WHERE ff.flight_id = ?
+				ORDER BY cc.display_order, cc.code, ff.price
 				""")
 			.param(id)
 			.query((rs, n) -> new FareView(rs.getLong("fare_family_id"), rs.getString("name"),
-					CabinClass.valueOf(rs.getString("cabin_class")), rs.getLong("price")))
-			.list()
-			.stream()
-			.sorted(Comparator.comparing(FareView::cabinClass).thenComparing(FareView::price))
-			.toList();
+					rs.getString("cabin_class"), rs.getString("cabin_class_name"), rs.getLong("price")))
+			.list();
 		long bookingCount = jdbc.sql("""
 				SELECT count(DISTINCT j.booking_id)
 				FROM booking_segments s JOIN booking_journeys j ON j.id = s.journey_id
@@ -143,9 +142,12 @@ public class FlightQueries {
 			.orElseThrow(FlightService::notFound);
 		List<ManifestPassenger> passengers = jdbc.sql("""
 				SELECT b.code AS booking_code, p.last_name, p.first_name, p.type,
-				       t.ticket_number, j.cabin_class, b.contact_phone, b.contact_email
+				       t.ticket_number, j.cabin_class,
+				       CASE WHEN j.cabin_class_name <> '' THEN j.cabin_class_name ELSE cc.name END AS cabin_class_name,
+				       b.contact_phone, b.contact_email
 				FROM booking_segments s
 				JOIN booking_journeys j ON j.id = s.journey_id
+				JOIN cabin_classes cc   ON cc.code = j.cabin_class
 				JOIN bookings b         ON b.id = j.booking_id AND b.status = 'ISSUED'
 				JOIN tickets t          ON t.segment_id = s.id
 				JOIN passengers p       ON p.id = t.passenger_id
@@ -156,7 +158,7 @@ public class FlightQueries {
 			.param("flightId", id)
 			.query((rs, n) -> new ManifestPassenger(rs.getString("booking_code"), rs.getString("last_name"),
 					rs.getString("first_name"), rs.getString("type"), rs.getString("ticket_number"),
-					CabinClass.valueOf(rs.getString("cabin_class")), rs.getString("contact_phone"),
+					rs.getString("cabin_class"), rs.getString("cabin_class_name"), rs.getString("contact_phone"),
 					rs.getString("contact_email")))
 			.list();
 		return new Manifest(flight, passengers);
@@ -169,15 +171,20 @@ public class FlightQueries {
 			return flights;
 		}
 		Map<Long, FlightView> byId = flights.stream().collect(Collectors.toMap(FlightView::id, f -> f));
-		jdbc.sql("SELECT flight_id, cabin_class, total_seats, available_seats FROM flight_cabins WHERE flight_id IN (:ids)")
+		jdbc.sql("""
+				SELECT fc.flight_id, fc.cabin_class, cc.name AS cabin_class_name, fc.total_seats, fc.available_seats
+				FROM flight_cabins fc
+				JOIN cabin_classes cc ON cc.code = fc.cabin_class
+				WHERE fc.flight_id IN (:ids)
+				ORDER BY cc.display_order, cc.code
+				""")
 			.param("ids", byId.keySet())
 			.query(rs -> {
 				byId.get(rs.getLong("flight_id"))
 					.cabins()
-					.add(new CabinView(CabinClass.valueOf(rs.getString("cabin_class")), rs.getInt("total_seats"),
-							rs.getInt("available_seats")));
+					.add(new CabinView(rs.getString("cabin_class"), rs.getString("cabin_class_name"),
+							rs.getInt("total_seats"), rs.getInt("available_seats")));
 			});
-		flights.forEach(f -> f.cabins().sort(Comparator.comparing(CabinView::cabinClass)));
 		return flights;
 	}
 
@@ -188,7 +195,8 @@ public class FlightQueries {
 				rs.getString("departure_airport"), rs.getString("arrival_airport"),
 				local(rs.getObject("departure_time", OffsetDateTime.class), departureZone), departureZone,
 				local(rs.getObject("arrival_time", OffsetDateTime.class), arrivalZone), arrivalZone,
-				rs.getString("aircraft_model"), FlightStatus.valueOf(rs.getString("status")), new ArrayList<>());
+				rs.getString("aircraft_model"), rs.getObject("base_price", Long.class),
+				FlightStatus.valueOf(rs.getString("status")), new ArrayList<>());
 	}
 
 	private static OffsetDateTime local(OffsetDateTime time, String zone) {

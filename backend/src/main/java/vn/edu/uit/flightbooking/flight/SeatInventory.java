@@ -7,7 +7,6 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.Assert;
 
-import vn.edu.uit.flightbooking.catalog.CabinClass;
 import vn.edu.uit.flightbooking.common.BusinessException;
 import vn.edu.uit.flightbooking.common.ErrorCode;
 
@@ -39,7 +38,7 @@ public class SeatInventory {
 
 	/** Q-01. Không đủ ghế (hoặc chuyến không có hạng này) thì báo SEATS_UNAVAILABLE. */
 	@Transactional
-	public void hold(long flightId, CabinClass cabin, int seats) {
+	public void hold(long flightId, String cabin, int seats) {
 		Assert.isTrue(seats > 0, "seats phải lớn hơn 0");
 		int updated = jdbc.sql("""
 				UPDATE flight_cabins
@@ -48,7 +47,7 @@ public class SeatInventory {
 				""")
 			.param("seats", seats)
 			.param("flightId", flightId)
-			.param("cabin", cabin.name())
+			.param("cabin", cabin)
 			.update();
 		if (updated == 0) {
 			throw new BusinessException(ErrorCode.SEATS_UNAVAILABLE, "Chuyến bay không còn đủ ghế cho hạng đã chọn");
@@ -57,7 +56,7 @@ public class SeatInventory {
 
 	/** Q-02. Mỗi chặng rời trạng thái giữ ghế thì gọi đúng một lần (APP_FLOW §4.3). */
 	@Transactional
-	public void release(long flightId, CabinClass cabin, int seats) {
+	public void release(long flightId, String cabin, int seats) {
 		Assert.isTrue(seats > 0, "seats phải lớn hơn 0");
 		jdbc.sql("""
 				UPDATE flight_cabins
@@ -66,7 +65,7 @@ public class SeatInventory {
 				""")
 			.param("seats", seats)
 			.param("flightId", flightId)
-			.param("cabin", cabin.name())
+			.param("cabin", cabin)
 			.update();
 	}
 

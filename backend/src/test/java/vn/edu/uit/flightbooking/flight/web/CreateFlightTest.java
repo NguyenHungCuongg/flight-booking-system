@@ -142,7 +142,8 @@ class CreateFlightTest {
 						"fares[0].price" },
 				new Object[] { Map.of("durationMinutes", 0), "durationMinutes" },
 				new Object[] { Map.of("daysOfWeek", List.of()), "daysOfWeek" },
-				new Object[] { Map.of("aircraftModel", " "), "aircraftModel" });
+				new Object[] { Map.of("aircraftModel", " "), "aircraftModel" },
+				new Object[] { Map.of("basePrice", 0), "basePrice" });
 		cases.forEach(c -> {
 			@SuppressWarnings("unchecked")
 			Map<String, Object> changes = (Map<String, Object>) c[0];

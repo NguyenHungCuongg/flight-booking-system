@@ -73,7 +73,7 @@ public class CustomerReschedules {
 	public RescheduleOptions options(long userId, String code, String direction, LocalDate date) {
 		ChangeRef ref = bookings.change(userId, code, direction).orElseThrow(CustomerReschedules::notFound);
 		rules.check(ref.journey(), Action.CHANGE);
-		var result = search.search(new SearchQuery(ref.origin(), ref.destination(), date, ref.adults(),
+		var result = search.searchForReschedule(new SearchQuery(ref.origin(), ref.destination(), date, ref.adults(),
 				ref.children(), ref.infants(), ref.cabinClass()));
 		List<RescheduleOption> options = result.itineraries()
 			.stream()

@@ -17,7 +17,6 @@ import org.springframework.transaction.annotation.Transactional;
 
 import vn.edu.uit.flightbooking.booking.domain.BookingCancellation;
 import vn.edu.uit.flightbooking.booking.domain.BookingChanges;
-import vn.edu.uit.flightbooking.catalog.CabinClass;
 import vn.edu.uit.flightbooking.flight.FlightApi.PricedSegment;
 
 /**
@@ -58,12 +57,12 @@ public class BookingApi {
 	 * là chiều đi và chiều về còn ACTIVE. Chiều không còn chặng ACTIVE (đã hoàn, booking đã huỷ): {@code flightIds}
 	 * rỗng, {@code origin}, {@code destination} là {@code null}, {@code fareTotal} là 0.
 	 */
-	public record ChangeRef(JourneyRef journey, long fareFamilyId, CabinClass cabinClass, int adults, int children,
+	public record ChangeRef(JourneyRef journey, long fareFamilyId, String cabinClass, int adults, int children,
 			int infants, List<Long> flightIds, String origin, String destination, long fareTotal, Instant departAfter,
 			Instant arriveBefore) {
 	}
 
-	private record Profile(long fareFamilyId, CabinClass cabinClass, int adults, int children, int infants) {
+	private record Profile(long fareFamilyId, String cabinClass, int adults, int children, int infants) {
 	}
 
 	private record Leg(long flightId, String departureAirport, String arrivalAirport) {
@@ -259,7 +258,7 @@ public class BookingApi {
 		Map<String, Object> id = Map.of("journeyId", ref.journeyId());
 		Profile profile = jdbc.sql(PROFILE)
 			.params(id)
-			.query((rs, n) -> new Profile(rs.getLong("fare_family_id"), CabinClass.valueOf(rs.getString("cabin_class")),
+			.query((rs, n) -> new Profile(rs.getLong("fare_family_id"), rs.getString("cabin_class"),
 					rs.getInt("adults"), rs.getInt("children"), rs.getInt("infants")))
 			.single();
 		List<Leg> legs = jdbc.sql(LEGS)

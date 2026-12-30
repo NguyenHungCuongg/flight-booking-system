@@ -27,7 +27,6 @@ import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-import vn.edu.uit.flightbooking.catalog.CabinClass;
 import vn.edu.uit.flightbooking.catalog.CatalogApi;
 import vn.edu.uit.flightbooking.common.BusinessException;
 import vn.edu.uit.flightbooking.common.SettingKey;
@@ -47,7 +46,7 @@ public class FlightSearch {
 	 */
 	public record SearchQuery(@NotBlank String from, @NotBlank String to, @NotNull LocalDate date,
 			@NotNull @Min(1) Integer adults, @Min(0) Integer children, @Min(0) Integer infants,
-			@NotNull CabinClass cabin) {
+			@NotBlank String cabin) {
 
 		public SearchQuery {
 			children = children == null ? 0 : children;
@@ -72,9 +71,9 @@ public class FlightSearch {
 	 * {@code adultPrice}: giá người lớn của chiều (BR-20). {@code totalPrice}: cho đúng số khách đã nhập (BR-21).
 	 * {@code seatsLeft}: số ghế còn nhỏ nhất qua các chặng.
 	 */
-	public record FareOption(long fareFamilyId, String name, CabinClass cabinClass, int carryOnKg,
-			int checkedBaggageKg, boolean refundable, long refundFee, boolean changeable, long changeFee,
-			long adultPrice, long totalPrice, int seatsLeft) {
+	public record FareOption(long fareFamilyId, String name, String cabinClass, String cabinClassName, String benefits,
+			int carryOnKg, int checkedBaggageKg, boolean refundable, long refundFee, boolean changeable,
+			long changeFee, long adultPrice, long totalPrice, int seatsLeft) {
 	}
 
 	/** Gói giá xếp theo {@code totalPrice} tăng dần. */
@@ -88,8 +87,8 @@ public class FlightSearch {
 	private record Leg(Segment segment, Instant departure, Instant arrival, int seats) {
 	}
 
-	private record Family(long id, String name, int carryOnKg, int checkedBaggageKg, boolean refundable,
-			long refundFee, boolean changeable, long changeFee) {
+	private record Family(long id, String name, String benefits, int carryOnKg, int checkedBaggageKg,
+			boolean refundable, long refundFee, boolean changeable, long changeFee) {
 	}
 
 	private record FareRow(long flightId, long price, Family family) {
@@ -146,7 +145,7 @@ public class FlightSearch {
 	/** Q-06. */
 	private static final String FARES = """
 			SELECT ff.flight_id, ff.price,
-			       fam.id AS fare_family_id, fam.name, fam.carry_on_kg, fam.checked_baggage_kg,
+			       fam.id AS fare_family_id, fam.name, fam.benefits, fam.carry_on_kg, fam.checked_baggage_kg,
 			       fam.refundable, fam.refund_fee, fam.changeable, fam.change_fee
 			FROM flight_fares ff
 			JOIN fare_families fam ON fam.id = ff.fare_family_id
@@ -168,11 +167,24 @@ public class FlightSearch {
 	}
 
 	/**
-	 * Hành trình thoả BR-01–BR-06, xếp theo giá rẻ nhất rồi giờ hạ cánh. Sân bay đi không tồn tại hoặc không có
-	 * chuyến thì trả danh sách rỗng.
+	 * Hành trình thoả BR-01–BR-06, xếp theo giá rẻ nhất rồi giờ hạ cánh. Sân bay đi hoặc hạng ghế không tồn tại /
+	 * ngừng kích hoạt thì trả danh sách rỗng.
 	 */
 	@Transactional(readOnly = true)
 	public SearchResult search(SearchQuery q) {
+		return search(q, false);
+	}
+
+	/**
+	 * Dùng cho đổi chuyến (BR-71, Review Focus #2): vẫn tìm được chuyến thay thế thuộc hạng ghế cũ ngay cả khi hạng ghế
+	 * đó đã ngừng kích hoạt cho khách mới.
+	 */
+	@Transactional(readOnly = true)
+	public SearchResult searchForReschedule(SearchQuery q) {
+		return search(q, true);
+	}
+
+	private SearchResult search(SearchQuery q, boolean allowInactiveCabin) {
 		int seated = q.adults() + q.children();
 		if (q.from().equals(q.to())) {
 			throw BusinessException.invalidField("to", "Sân bay đến phải khác sân bay đi");
@@ -185,13 +197,17 @@ public class FlightSearch {
 			throw BusinessException.invalidField("adults",
 					"Tối đa %d khách chiếm ghế (người lớn và trẻ em)".formatted(maxSeated));
 		}
+		Optional<CatalogApi.CabinClassRef> cabinRef = catalog.cabinClass(q.cabin());
+		if (cabinRef.isEmpty() || (!allowInactiveCabin && !cabinRef.get().active())) {
+			return new SearchResult(List.of());
+		}
 		Optional<ZoneId> zone = catalog.airport(q.from()).map(CatalogApi.AirportRef::zone);
 		if (zone.isEmpty()) {
 			return new SearchResult(List.of());
 		}
 		Instant minDeparture = Instant.now()
 			.plus(settings.getInt(SettingKey.BOOKING_MIN_HOURS_BEFORE_DEPARTURE), ChronoUnit.HOURS);
-		Map<String, Object> params = Map.of("origin", q.from(), "destination", q.to(), "cabin", q.cabin().name(),
+		Map<String, Object> params = Map.of("origin", q.from(), "destination", q.to(), "cabin", q.cabin(),
 				"seats", seated, "dayStart", utc(q.date().atStartOfDay(zone.get()).toInstant()), "dayEnd",
 				utc(q.date().plusDays(1).atStartOfDay(zone.get()).toInstant()), "minDeparture", utc(minDeparture),
 				"minConnection", settings.getInt(SettingKey.SEARCH_MIN_CONNECTION_MINUTES), "maxConnection",
@@ -210,14 +226,14 @@ public class FlightSearch {
 		Set<Long> ids = routes.stream().flatMap(List::stream).collect(Collectors.toSet());
 		Map<Long, Leg> legs = jdbc.sql(LEGS)
 			.param("ids", ids)
-			.param("cabin", q.cabin().name())
+			.param("cabin", q.cabin())
 			.query(FlightSearch::leg)
 			.list()
 			.stream()
 			.collect(Collectors.toMap(l -> l.segment().flightId(), l -> l));
 		Map<Long, Map<Long, Long>> prices = new HashMap<>(); // flightId → fareFamilyId → giá người lớn của chặng
 		Map<Long, Family> families = new HashMap<>();
-		jdbc.sql(FARES).param("ids", ids).param("cabin", q.cabin().name()).query(FlightSearch::fare).list()
+		jdbc.sql(FARES).param("ids", ids).param("cabin", q.cabin()).query(FlightSearch::fare).list()
 			.forEach(fare -> {
 				prices.computeIfAbsent(fare.flightId(), k -> new HashMap<>()).put(fare.family().id(), fare.price());
 				families.put(fare.family().id(), fare.family());
@@ -225,9 +241,10 @@ public class FlightSearch {
 
 		int childPercent = settings.getInt(SettingKey.PRICING_CHILD_PERCENT);
 		int infantPercent = settings.getInt(SettingKey.PRICING_INFANT_PERCENT);
+		String cabinClassName = cabinRef.get().name();
 		List<Itinerary> itineraries = routes.stream()
-			.map(route -> itinerary(route.stream().map(legs::get).toList(), prices, families, q, childPercent,
-					infantPercent))
+			.map(route -> itinerary(route.stream().map(legs::get).toList(), prices, families, q, cabinClassName,
+					childPercent, infantPercent))
 			.flatMap(Optional::stream)
 			.sorted(Comparator.comparingLong((Itinerary i) -> i.fareOptions().getFirst().totalPrice())
 				.thenComparing(i -> i.segments().getLast().arrival().time().toInstant()))
@@ -254,7 +271,7 @@ public class FlightSearch {
 
 	/** Chỉ giữ gói giá có trên mọi chặng (BR-05); không còn gói nào thì bỏ hành trình. */
 	private static Optional<Itinerary> itinerary(List<Leg> route, Map<Long, Map<Long, Long>> prices,
-			Map<Long, Family> families, SearchQuery q, int childPercent, int infantPercent) {
+			Map<Long, Family> families, SearchQuery q, String cabinClassName, int childPercent, int infantPercent) {
 		Set<Long> common = new LinkedHashSet<>(prices.getOrDefault(route.getFirst().segment().flightId(), Map.of())
 			.keySet());
 		route.forEach(leg -> common.retainAll(prices.getOrDefault(leg.segment().flightId(), Map.of()).keySet()));
@@ -265,8 +282,9 @@ public class FlightSearch {
 		List<FareOption> options = common.stream().map(id -> {
 			Family f = families.get(id);
 			List<Long> legPrices = route.stream().map(leg -> prices.get(leg.segment().flightId()).get(id)).toList();
-			return new FareOption(id, f.name(), q.cabin(), f.carryOnKg(), f.checkedBaggageKg(), f.refundable(),
-					f.refundFee(), f.changeable(), f.changeFee(), legPrices.stream().mapToLong(Long::longValue).sum(),
+			return new FareOption(id, f.name(), q.cabin(), cabinClassName, f.benefits(), f.carryOnKg(),
+					f.checkedBaggageKg(), f.refundable(), f.refundFee(), f.changeable(), f.changeFee(),
+					legPrices.stream().mapToLong(Long::longValue).sum(),
 					totalPrice(legPrices, q.adults(), q.children(), q.infants(), childPercent, infantPercent),
 					seatsLeft);
 		}).sorted(Comparator.comparingLong(FareOption::totalPrice)).toList();
@@ -305,9 +323,9 @@ public class FlightSearch {
 
 	private static FareRow fare(ResultSet rs, int rowNum) throws SQLException {
 		return new FareRow(rs.getLong("flight_id"), rs.getLong("price"),
-				new Family(rs.getLong("fare_family_id"), rs.getString("name"), rs.getInt("carry_on_kg"),
-						rs.getInt("checked_baggage_kg"), rs.getBoolean("refundable"), rs.getLong("refund_fee"),
-						rs.getBoolean("changeable"), rs.getLong("change_fee")));
+				new Family(rs.getLong("fare_family_id"), rs.getString("name"), rs.getString("benefits"),
+						rs.getInt("carry_on_kg"), rs.getInt("checked_baggage_kg"), rs.getBoolean("refundable"),
+						rs.getLong("refund_fee"), rs.getBoolean("changeable"), rs.getLong("change_fee")));
 	}
 
 	private static OffsetDateTime utc(Instant instant) {

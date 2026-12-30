@@ -1,5 +1,7 @@
 package vn.edu.uit.flightbooking.catalog;
 
+import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.time.ZoneId;
 import java.util.Collection;
 import java.util.Map;
@@ -15,6 +17,7 @@ import vn.edu.uit.flightbooking.catalog.domain.FareFamily;
 import vn.edu.uit.flightbooking.catalog.infra.AirlineRepository;
 import vn.edu.uit.flightbooking.catalog.infra.AirportRepository;
 import vn.edu.uit.flightbooking.catalog.infra.BaggageOptionRepository;
+import vn.edu.uit.flightbooking.catalog.infra.CabinClassRepository;
 import vn.edu.uit.flightbooking.catalog.infra.FareFamilyRepository;
 
 /**
@@ -32,18 +35,25 @@ public class CatalogApi {
 	public record BaggageRef(String airlineCode, int weightKg, long price, boolean active) {
 	}
 
+	/** Thông tin hạng ghế động kèm hệ số giá và trạng thái hoạt động (spec §3.9). */
+	public record CabinClassRef(String code, String name, BigDecimal priceMultiplier, boolean active) {
+	}
+
 	private final AirportRepository airports;
 
 	private final AirlineRepository airlines;
+
+	private final CabinClassRepository cabinClasses;
 
 	private final FareFamilyRepository fareFamilies;
 
 	private final BaggageOptionRepository baggage;
 
-	CatalogApi(AirportRepository airports, AirlineRepository airlines, FareFamilyRepository fareFamilies,
-			BaggageOptionRepository baggage) {
+	CatalogApi(AirportRepository airports, AirlineRepository airlines, CabinClassRepository cabinClasses,
+			FareFamilyRepository fareFamilies, BaggageOptionRepository baggage) {
 		this.airports = airports;
 		this.airlines = airlines;
+		this.cabinClasses = cabinClasses;
 		this.fareFamilies = fareFamilies;
 		this.baggage = baggage;
 	}
@@ -59,9 +69,25 @@ public class CatalogApi {
 		return airlines.findById(code).map(Airline::isActive).orElse(false);
 	}
 
-	/** Mọi gói giá của hãng, kể cả đã ngừng bán: id gói → hạng ghế. */
 	@Transactional(readOnly = true)
-	public Map<Long, CabinClass> fareFamilyCabins(String airlineCode) {
+	public Optional<CabinClassRef> cabinClass(String code) {
+		return cabinClasses.findById(code)
+			.map(c -> new CabinClassRef(c.getCode(), c.getName(), c.getPriceMultiplier(), c.isActive()));
+	}
+
+	/**
+	 * Giá gợi ý theo cơ chế Giá cơ sở × Hệ số hạng ghế × Hệ số gói giá (spec §3.11):
+	 * làm tròn half-up đến hàng nghìn đồng, tối thiểu 1.000đ.
+	 */
+	public static long suggestedPrice(long basePrice, BigDecimal cabinMultiplier, BigDecimal fareMultiplier) {
+		BigDecimal raw = BigDecimal.valueOf(basePrice).multiply(cabinMultiplier).multiply(fareMultiplier);
+		long thousands = raw.divide(BigDecimal.valueOf(1_000), 0, RoundingMode.HALF_UP).longValue();
+		return Math.max(1_000L, thousands * 1_000L);
+	}
+
+	/** Mọi gói giá của hãng, kể cả đã ngừng bán: id gói → mã hạng ghế. */
+	@Transactional(readOnly = true)
+	public Map<Long, String> fareFamilyCabins(String airlineCode) {
 		return fareFamilies.findByAirlineCodeOrderById(airlineCode)
 			.stream()
 			.collect(Collectors.toMap(FareFamily::getId, FareFamily::getCabinClass));

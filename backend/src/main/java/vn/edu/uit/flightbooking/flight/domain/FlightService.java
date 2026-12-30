@@ -37,7 +37,6 @@ import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-import vn.edu.uit.flightbooking.catalog.CabinClass;
 import vn.edu.uit.flightbooking.catalog.CatalogApi;
 import vn.edu.uit.flightbooking.common.BusinessException;
 import vn.edu.uit.flightbooking.common.ErrorCode;
@@ -54,7 +53,7 @@ public class FlightService {
 	/** BR-85: khoảng ngày tối đa 180 ngày, tính cả ngày đầu và ngày cuối. */
 	static final int MAX_DAYS = 180;
 
-	public record CabinSeats(@NotNull CabinClass cabinClass, @NotNull @Min(1) @Max(999) Integer totalSeats) {
+	public record CabinSeats(@NotBlank String cabinClass, @NotNull @Min(1) @Max(999) Integer totalSeats) {
 	}
 
 	/** {@code price}: giá người lớn của chặng (BR-20). */
@@ -62,14 +61,15 @@ public class FlightService {
 	}
 
 	/**
-	 * Body của POST /admin/flights (FR-90). {@code departureTime} là giờ địa phương của sân bay đi. Khoảng ngày chỉ
-	 * gồm một ngày nghĩa là tạo chuyến lẻ.
+	 * Body của POST /admin/flights (FR-90, spec §3.11). {@code departureTime} là giờ địa phương của sân bay đi. Khoảng
+	 * ngày chỉ gồm một ngày nghĩa là tạo chuyến lẻ. {@code basePrice}: giá cơ sở của chuyến (nếu bỏ trống thì lấy giá
+	 * gói thấp nhất).
 	 */
 	public record NewFlights(@NotBlank String airlineCode, @NotBlank String flightNumber,
 			@NotBlank String departureAirport, @NotBlank String arrivalAirport, @NotNull LocalTime departureTime,
 			@NotNull @Min(1) @Max(1440) Integer durationMinutes, @NotNull LocalDate fromDate, @NotNull LocalDate toDate,
 			@NotEmpty Set<DayOfWeek> daysOfWeek, @NotBlank @Size(max = 50) String aircraftModel,
-			@NotEmpty List<@Valid CabinSeats> cabins, @NotEmpty List<@Valid FarePrice> fares) {
+			@Min(1) Long basePrice, @NotEmpty List<@Valid CabinSeats> cabins, @NotEmpty List<@Valid FarePrice> fares) {
 	}
 
 	/** Kết quả hiện ở A-05: số chuyến tạo được và số ngày bị bỏ qua vì trùng (BR-85). */
@@ -77,14 +77,14 @@ public class FlightService {
 	}
 
 	/**
-	 * Body của PUT /admin/flights/{id} (FR-92). Giờ là giờ địa phương của sân bay tương ứng (BR-81). Hãng, số hiệu và
-	 * tuyến không đổi được.
+	 * Body của PUT /admin/flights/{id} (FR-92, spec §3.11). Giờ là giờ địa phương của sân bay tương ứng (BR-81). Hãng,
+	 * số hiệu và tuyến không đổi được.
 	 */
 	public record FlightChanges(
 			@NotNull @JsonFormat(pattern = "yyyy-MM-dd'T'HH:mm[:ss]") @Schema(type = "string", example = "2026-12-01T06:00", description = "Giờ địa phương của sân bay, không kèm múi giờ") LocalDateTime departureTime,
 			@NotNull @JsonFormat(pattern = "yyyy-MM-dd'T'HH:mm[:ss]") @Schema(type = "string", example = "2026-12-01T08:10", description = "Giờ địa phương của sân bay, không kèm múi giờ") LocalDateTime arrivalTime,
-			@NotBlank @Size(max = 50) String aircraftModel, @NotEmpty List<@Valid CabinSeats> cabins,
-			@NotEmpty List<@Valid FarePrice> fares) {
+			@NotBlank @Size(max = 50) String aircraftModel, @Min(1) Long basePrice,
+			@NotEmpty List<@Valid CabinSeats> cabins, @NotEmpty List<@Valid FarePrice> fares) {
 	}
 
 	private record Current(String airlineCode, String departureAirport, String arrivalAirport, Instant departureTime,
@@ -124,7 +124,9 @@ public class FlightService {
 		if (ChronoUnit.DAYS.between(in.fromDate(), in.toDate()) >= MAX_DAYS) {
 			throw BusinessException.invalidField("toDate", "Khoảng ngày tối đa " + MAX_DAYS + " ngày");
 		}
-		checkCabinsAndFares(in.airlineCode(), in.cabins(), in.fares());
+		checkCabinsAndFares(in.airlineCode(), in.cabins(), in.fares(), Set.of());
+		long resolvedBasePrice = in.basePrice() != null ? in.basePrice()
+				: in.fares().stream().mapToLong(FarePrice::price).min().orElse(1_000_000L);
 
 		List<Long> ids = new ArrayList<>();
 		int skipped = 0;
@@ -138,13 +140,14 @@ public class FlightService {
 			}
 			Optional<Long> id = jdbc.sql("""
 					INSERT INTO flights (airline_code, flight_number, departure_airport, arrival_airport,
-					                     departure_time, arrival_time, aircraft_model)
-					VALUES (?, ?, ?, ?, ?, ?, ?)
+					                     departure_time, arrival_time, aircraft_model, base_price)
+					VALUES (?, ?, ?, ?, ?, ?, ?, ?)
 					ON CONFLICT (airline_code, flight_number, departure_time) DO NOTHING
 					RETURNING id
 					""")
 				.params(in.airlineCode(), in.flightNumber(), in.departureAirport(), in.arrivalAirport(), utc(departure),
-						utc(departure.plus(in.durationMinutes(), ChronoUnit.MINUTES)), in.aircraftModel())
+						utc(departure.plus(in.durationMinutes(), ChronoUnit.MINUTES)), in.aircraftModel(),
+						resolvedBasePrice)
 				.query(Long.class)
 				.optional();
 			if (id.isEmpty()) {
@@ -194,13 +197,20 @@ public class FlightService {
 		if (!departure.equals(current.departureTime()) || !arrival.equals(current.arrivalTime())) {
 			checkExistingBookingSchedule(id, departure, arrival);
 		}
-		checkCabinsAndFares(current.airlineCode(), in.cabins(), in.fares());
+		Set<String> existingCabins = new HashSet<>(jdbc
+			.sql("SELECT cabin_class FROM flight_cabins WHERE flight_id = ?")
+			.param(id)
+			.query(String.class)
+			.list());
+		checkCabinsAndFares(current.airlineCode(), in.cabins(), in.fares(), existingCabins);
 
 		try {
 			jdbc.sql("""
-					UPDATE flights SET departure_time = ?, arrival_time = ?, aircraft_model = ?, updated_at = now()
+					UPDATE flights
+					SET departure_time = ?, arrival_time = ?, aircraft_model = ?,
+					    base_price = COALESCE(?, base_price), updated_at = now()
 					WHERE id = ?
-					""").params(utc(departure), utc(arrival), in.aircraftModel(), id).update();
+					""").params(utc(departure), utc(arrival), in.aircraftModel(), in.basePrice(), id).update();
 		}
 		catch (DuplicateKeyException e) {
 			throw BusinessException.invalidField("departureTime", "Đã có chuyến cùng số hiệu cất cánh đúng giờ này");
@@ -260,11 +270,11 @@ public class FlightService {
 	 * điều kiện, nên đúng cả khi có booking đang giữ ghế cùng lúc.
 	 */
 	private void updateCabins(long id, List<CabinSeats> cabins) {
-		Map<CabinClass, Integer> current = new HashMap<>();
+		Map<String, Integer> current = new HashMap<>();
 		jdbc.sql("SELECT cabin_class, total_seats FROM flight_cabins WHERE flight_id = ?")
 			.param(id)
 			.query(rs -> {
-				current.put(CabinClass.valueOf(rs.getString("cabin_class")), rs.getInt("total_seats"));
+				current.put(rs.getString("cabin_class"), rs.getInt("total_seats"));
 			});
 		for (CabinSeats cabin : cabins) {
 			Integer total = current.remove(cabin.cabinClass());
@@ -279,17 +289,17 @@ public class FlightService {
 					""")
 				.param("newTotal", cabin.totalSeats())
 				.param("flightId", id)
-				.param("cabin", cabin.cabinClass().name())
+				.param("cabin", cabin.cabinClass())
 				.update() == 0) {
 				throw new BusinessException(ErrorCode.SEAT_COUNT_BELOW_SOLD,
 						"Hạng " + cabin.cabinClass() + " đã bán hoặc đang giữ nhiều hơn " + cabin.totalSeats() + " ghế");
 			}
 		}
-		for (CabinClass removed : current.keySet()) {
+		for (String removed : current.keySet()) {
 			if (jdbc.sql("""
 					DELETE FROM flight_cabins
 					WHERE flight_id = ? AND cabin_class = ? AND available_seats = total_seats
-					""").params(id, removed.name()).update() == 0) {
+					""").params(id, removed).update() == 0) {
 				throw new BusinessException(ErrorCode.SEAT_COUNT_BELOW_SOLD,
 						"Không bỏ được hạng " + removed + " vì đã có ghế bán ra hoặc đang giữ");
 			}
@@ -339,20 +349,27 @@ public class FlightService {
 		}
 	}
 
-	/** BR-81: hạng ghế không lặp; mỗi giá bán thuộc một gói giá của đúng hãng, và hạng ghế của gói có trên chuyến. */
-	private void checkCabinsAndFares(String airlineCode, List<CabinSeats> cabins, List<FarePrice> fares) {
-		Set<CabinClass> classes = new HashSet<>();
+	/** BR-81: hạng ghế tồn tại (và đang hoạt động khi gán mới), không lặp; mỗi giá bán thuộc một gói giá của đúng hãng và hạng ghế của gói có trên chuyến. */
+	private void checkCabinsAndFares(String airlineCode, List<CabinSeats> cabins, List<FarePrice> fares,
+			Set<String> existingFlightCabins) {
+		Set<String> classes = new HashSet<>();
 		for (int i = 0; i < cabins.size(); i++) {
-			if (!classes.add(cabins.get(i).cabinClass())) {
+			String code = cabins.get(i).cabinClass();
+			if (!classes.add(code)) {
 				throw BusinessException.invalidField("cabins[" + i + "].cabinClass", "Hạng ghế bị lặp");
 			}
+			Optional<CatalogApi.CabinClassRef> cabinRef = catalog.cabinClass(code);
+			if (cabinRef.isEmpty() || (!existingFlightCabins.contains(code) && !cabinRef.get().active())) {
+				throw BusinessException.invalidField("cabins[" + i + "].cabinClass",
+						"Hạng ghế không tồn tại hoặc đã ngừng hoạt động");
+			}
 		}
-		Map<Long, CabinClass> fareCabins = catalog.fareFamilyCabins(airlineCode);
+		Map<Long, String> fareCabins = catalog.fareFamilyCabins(airlineCode);
 		Set<Long> seen = new HashSet<>();
 		for (int i = 0; i < fares.size(); i++) {
 			String field = "fares[" + i + "].fareFamilyId";
 			Long fareFamilyId = fares.get(i).fareFamilyId();
-			CabinClass cabin = fareCabins.get(fareFamilyId);
+			String cabin = fareCabins.get(fareFamilyId);
 			if (cabin == null) {
 				throw BusinessException.invalidField(field, "Gói giá không thuộc hãng " + airlineCode);
 			}
@@ -381,7 +398,7 @@ public class FlightService {
 	private void insertCabin(long flightId, CabinSeats cabin) {
 		jdbc.sql("""
 				INSERT INTO flight_cabins (flight_id, cabin_class, total_seats, available_seats) VALUES (?, ?, ?, ?)
-				""").params(flightId, cabin.cabinClass().name(), cabin.totalSeats(), cabin.totalSeats()).update();
+				""").params(flightId, cabin.cabinClass(), cabin.totalSeats(), cabin.totalSeats()).update();
 	}
 
 	private void insertFares(long flightId, List<FarePrice> fares) {

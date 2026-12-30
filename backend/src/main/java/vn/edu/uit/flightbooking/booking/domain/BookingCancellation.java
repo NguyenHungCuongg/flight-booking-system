@@ -18,7 +18,6 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
-import vn.edu.uit.flightbooking.catalog.CabinClass;
 import vn.edu.uit.flightbooking.common.BusinessException;
 import vn.edu.uit.flightbooking.common.ErrorCode;
 import vn.edu.uit.flightbooking.flight.FlightCancelled;
@@ -39,7 +38,7 @@ public class BookingCancellation {
 	private record Locked(long id, long userId, BookingStatus status, Long voucherId, Instant holdExpiresAt) {
 	}
 
-	record Seat(long flightId, CabinClass cabin) {
+	record Seat(long flightId, String cabin) {
 	}
 
 	/** Q-07. */
@@ -205,7 +204,7 @@ public class BookingCancellation {
 	}
 
 	static Seat seat(ResultSet rs, int rowNum) throws SQLException {
-		return new Seat(rs.getLong("flight_id"), CabinClass.valueOf(rs.getString("cabin_class")));
+		return new Seat(rs.getLong("flight_id"), rs.getString("cabin_class"));
 	}
 
 	private static Locked locked(ResultSet rs, int rowNum) throws SQLException {

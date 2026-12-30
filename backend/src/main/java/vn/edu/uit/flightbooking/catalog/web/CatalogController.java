@@ -1,6 +1,7 @@
 package vn.edu.uit.flightbooking.catalog.web;
 
 import java.util.List;
+import java.util.Map;
 
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -11,6 +12,7 @@ import org.springframework.web.bind.annotation.RestController;
 import vn.edu.uit.flightbooking.catalog.domain.AirlineService;
 import vn.edu.uit.flightbooking.catalog.domain.AirportService;
 import vn.edu.uit.flightbooking.catalog.domain.BaggageOptionService;
+import vn.edu.uit.flightbooking.catalog.domain.CabinClassService;
 import vn.edu.uit.flightbooking.catalog.domain.FareFamilyService;
 
 /** API danh mục công khai (TDD §8.2), không cần đăng nhập. */
@@ -22,14 +24,17 @@ class CatalogController {
 
 	private final AirlineService airlines;
 
+	private final CabinClassService cabinClasses;
+
 	private final BaggageOptionService baggageOptions;
 
 	private final FareFamilyService fareFamilies;
 
-	CatalogController(AirportService airports, AirlineService airlines, BaggageOptionService baggageOptions,
-			FareFamilyService fareFamilies) {
+	CatalogController(AirportService airports, AirlineService airlines, CabinClassService cabinClasses,
+			BaggageOptionService baggageOptions, FareFamilyService fareFamilies) {
 		this.airports = airports;
 		this.airlines = airlines;
+		this.cabinClasses = cabinClasses;
 		this.baggageOptions = baggageOptions;
 		this.fareFamilies = fareFamilies;
 	}
@@ -45,6 +50,12 @@ class CatalogController {
 		return airlines.listActive().stream().map(AirlineResponse::of).toList();
 	}
 
+	/** Danh sách hạng ghế đang hoạt động cho form tìm kiếm chuyến bay (spec §3.9). */
+	@GetMapping("/cabin-classes")
+	List<CabinClassResponse> cabinClasses() {
+		return cabinClasses.listActive().stream().map(CabinClassResponse::of).toList();
+	}
+
 	/** FR-22: mức hành lý đang bán của hãng. */
 	@GetMapping("/airlines/{code}/baggage-options")
 	List<BaggageOptionResponse> baggageOptions(@PathVariable String code) {
@@ -54,7 +65,8 @@ class CatalogController {
 	/** FR-82: điều kiện gói giá đang bán của hãng. */
 	@GetMapping("/airlines/{code}/fare-families")
 	List<FareFamilyResponse> fareFamilies(@PathVariable String code) {
-		return fareFamilies.listActive(code).stream().map(FareFamilyResponse::of).toList();
+		Map<String, String> names = fareFamilies.cabinClassNames();
+		return fareFamilies.listActive(code).stream().map(f -> FareFamilyResponse.of(f, names)).toList();
 	}
 
 }

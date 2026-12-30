@@ -21,7 +21,6 @@ import org.springframework.transaction.annotation.Transactional;
 
 import vn.edu.uit.flightbooking.IntegrationTest;
 import vn.edu.uit.flightbooking.TestUsers;
-import vn.edu.uit.flightbooking.catalog.CabinClass;
 import vn.edu.uit.flightbooking.common.BusinessException;
 import vn.edu.uit.flightbooking.common.ErrorCode;
 import vn.edu.uit.flightbooking.common.Role;
@@ -103,7 +102,7 @@ class FlightApiTest {
 		assertThat(outbound.airlineCode()).isEqualTo("Q1");
 		assertThat(outbound.fare().fareFamilyId()).isEqualTo(catalog.economyFare());
 		assertThat(outbound.fare().name()).isEqualTo("Eco");
-		assertThat(outbound.fare().cabinClass()).isEqualTo(CabinClass.ECONOMY);
+		assertThat(outbound.fare().cabinClass()).isEqualTo("ECONOMY");
 		assertThat(outbound.fare().carryOnKg()).isEqualTo(7);
 		assertThat(outbound.fare().changeable()).isTrue();
 		assertThat(outbound.segments()).extracting(PricedSegment::flightNumber).containsExactly("Q1100", "Q1200");
@@ -149,7 +148,7 @@ class FlightApiTest {
 		assertThat(error(() -> price(1, choice(catalog.businessFare(), firstLeg, secondLeg))).code())
 			.isEqualTo(ErrorCode.FLIGHT_NOT_BOOKABLE);
 		assertThat(price(1, choice(catalog.businessFare(), firstLeg)).getFirst().fare().cabinClass())
-			.isEqualTo(CabinClass.BUSINESS);
+			.isEqualTo("BUSINESS");
 
 		jdbc.sql("UPDATE fare_families SET active = FALSE WHERE id = ?").param(catalog.economyFare()).update();
 		assertThat(error(() -> price(1, choice(catalog.economyFare(), firstLeg))).code())

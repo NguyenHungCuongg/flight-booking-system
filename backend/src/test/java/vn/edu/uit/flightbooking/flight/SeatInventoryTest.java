@@ -21,7 +21,6 @@ import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
 import vn.edu.uit.flightbooking.IntegrationTest;
-import vn.edu.uit.flightbooking.catalog.CabinClass;
 import vn.edu.uit.flightbooking.common.BusinessException;
 import vn.edu.uit.flightbooking.common.ErrorCode;
 
@@ -70,9 +69,9 @@ class SeatInventoryTest {
 		jdbc.sql("DELETE FROM airlines WHERE code = 'Q9'").update();
 	}
 
-	int available(CabinClass cabin) {
+	int available(String cabin) {
 		return jdbc.sql("SELECT available_seats FROM flight_cabins WHERE flight_id = ? AND cabin_class = ?")
-			.params(flightId, cabin.name())
+			.params(flightId, cabin)
 			.query(Integer.class)
 			.single();
 	}
@@ -89,7 +88,7 @@ class SeatInventoryTest {
 			pool.submit(() -> {
 				start.await();
 				try {
-					seats.hold(flightId, CabinClass.ECONOMY, 1);
+					seats.hold(flightId, "ECONOMY", 1);
 					held.incrementAndGet();
 				}
 				catch (BusinessException e) {
@@ -106,24 +105,24 @@ class SeatInventoryTest {
 
 		assertThat(held).hasValue(5);
 		assertThat(rejected).hasValue(15);
-		assertThat(available(CabinClass.ECONOMY)).isZero();
+		assertThat(available("ECONOMY")).isZero();
 	}
 
 	@Test
 	void holdTakesAllRequestedSeatsOrNone() {
-		seats.hold(flightId, CabinClass.BUSINESS, 2);
+		seats.hold(flightId, "BUSINESS", 2);
 
-		assertThatThrownBy(() -> seats.hold(flightId, CabinClass.BUSINESS, 1))
+		assertThatThrownBy(() -> seats.hold(flightId, "BUSINESS", 1))
 			.isInstanceOf(BusinessException.class)
 			.extracting("code")
 			.isEqualTo(ErrorCode.SEATS_UNAVAILABLE);
-		assertThatThrownBy(() -> seats.hold(flightId, CabinClass.ECONOMY, 6)).isInstanceOf(BusinessException.class);
-		assertThat(available(CabinClass.ECONOMY)).isEqualTo(5);
+		assertThatThrownBy(() -> seats.hold(flightId, "ECONOMY", 6)).isInstanceOf(BusinessException.class);
+		assertThat(available("ECONOMY")).isEqualTo(5);
 	}
 
 	@Test
 	void cabinNotOnFlightIsUnavailable() {
-		assertThatThrownBy(() -> seats.hold(flightId, CabinClass.FIRST, 1))
+		assertThatThrownBy(() -> seats.hold(flightId, "FIRST", 1))
 			.isInstanceOf(BusinessException.class)
 			.extracting("code")
 			.isEqualTo(ErrorCode.SEATS_UNAVAILABLE);
@@ -131,10 +130,10 @@ class SeatInventoryTest {
 
 	@Test
 	void releaseReturnsSeats() {
-		seats.hold(flightId, CabinClass.ECONOMY, 3);
-		seats.release(flightId, CabinClass.ECONOMY, 3);
+		seats.hold(flightId, "ECONOMY", 3);
+		seats.release(flightId, "ECONOMY", 3);
 
-		assertThat(available(CabinClass.ECONOMY)).isEqualTo(5);
+		assertThat(available("ECONOMY")).isEqualTo(5);
 	}
 
 	/** TDD §5.4: khoá chia sẻ chặn khoá ghi (huỷ chuyến, Plan 16) tới khi transaction giữ chỗ kết thúc. */

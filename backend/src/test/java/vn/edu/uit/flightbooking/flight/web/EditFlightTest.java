@@ -31,7 +31,6 @@ import org.springframework.transaction.annotation.Transactional;
 import tools.jackson.databind.json.JsonMapper;
 import vn.edu.uit.flightbooking.IntegrationTest;
 import vn.edu.uit.flightbooking.TestUsers;
-import vn.edu.uit.flightbooking.catalog.CabinClass;
 import vn.edu.uit.flightbooking.common.Role;
 import vn.edu.uit.flightbooking.flight.FlightTimeChanged;
 import vn.edu.uit.flightbooking.flight.SeatInventory;
@@ -114,7 +113,7 @@ class EditFlightTest {
 	/** BR-82, Q-03: tổng ghế không được thấp hơn số ghế đã bán hoặc đang giữ. */
 	@Test
 	void seatCountCannotDropBelowHeldSeats() throws Exception {
-		seats.hold(flightId, CabinClass.ECONOMY, 10);
+		seats.hold(flightId, "ECONOMY", 10);
 
 		update(flightId, changes(Map.of("cabins", List.of(Map.of("cabinClass", "ECONOMY", "totalSeats", 10),
 				Map.of("cabinClass", "BUSINESS", "totalSeats", 10)))))
@@ -154,7 +153,7 @@ class EditFlightTest {
 
 	@Test
 	void cabinWithHeldSeatsCannotBeRemoved() throws Exception {
-		seats.hold(flightId, CabinClass.BUSINESS, 1);
+		seats.hold(flightId, "BUSINESS", 1);
 
 		update(flightId, changes(Map.of("cabins", List.of(Map.of("cabinClass", "ECONOMY", "totalSeats", 100)),
 				"fares", List.of(Map.of("fareFamilyId", catalog.economyFare(), "price", 1_000_000)))))

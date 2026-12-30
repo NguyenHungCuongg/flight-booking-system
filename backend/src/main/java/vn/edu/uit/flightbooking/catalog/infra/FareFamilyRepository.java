@@ -9,6 +9,8 @@ import vn.edu.uit.flightbooking.catalog.domain.FareFamily;
 
 public interface FareFamilyRepository extends JpaRepository<FareFamily, Long> {
 
+	List<FareFamily> findAllByOrderByAirlineCodeAscIdAsc();
+
 	List<FareFamily> findByAirlineCodeOrderById(String airlineCode);
 
 	List<FareFamily> findByAirlineCodeAndActiveTrueOrderById(String airlineCode);
