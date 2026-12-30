@@ -157,7 +157,7 @@
 
 ---
 
-## Phase 2: Hạng ghế động, Gói giá động & Cơ chế giá cơ sở theo hệ số
+## Phase 2: Hạng ghế động, Gói giá động & Cơ chế giá cơ sở theo hệ số *(Hoàn thành)*
 
 ### Task 3: Backend Dynamic `cabin_classes`, `fare_families` Multipliers/Benefits & `flights.base_price` (`V3`)
 
@@ -188,27 +188,27 @@
   - `CatalogApi.suggestedPrice(long basePrice, BigDecimal cabinMultiplier, BigDecimal fareMultiplier) -> long` (half-up to nearest `1_000`, min `1_000`)
   - `FlightService.NewFlights` / `FlightChanges` accept `basePrice` (`> 0`); `FlightDetail` returns `basePrice` and per-fare `price`
 
-- [ ] **Step 1: Write failing tests in `CabinClassControllerTest.java` and `CreateFlightTest.java`**
+- [x] **Step 1: Write failing tests in `CabinClassControllerTest.java` and `CreateFlightTest.java`**
   Assert:
   1. `crudCustomCabinClassAndUseInFareFamilyAndFlight`: Create cabin `SKYBOSS` (`name="SkyBoss"`, `priceMultiplier=3.00`, `displayOrder=5`), create fare family `SkyBoss Flex` (`priceMultiplier=1.20`, `benefits="Phòng chờ VIP"`), create flight with `basePrice=1_000_000` and suggested price `3_600_000`, search with `cabinClass=SKYBOSS` finds flight, and `DELETE /api/admin/cabin-classes/SKYBOSS` returns 409 `RESOURCE_IN_USE`.
   2. `deactivatedCabinClassHiddenFromPublicSearchButPreservedOnExistingBookings` *(Review Focus #2)*: After booking & issuing on `SKYBOSS`, Admin sets `active=false` on `SKYBOSS` → `GET /api/cabin-classes` excludes `SKYBOSS`, new flight creation rejects `SKYBOSS`, while existing booking detail still returns `cabinClassName="SkyBoss"` and `benefits="Phòng chờ VIP"` and refund/reschedule works.
   3. `fareFamilyGlobalListFiltersByAirlineCabinStatusAndQuery`: `GET /api/admin/fare-families?airline=VN&cabinClass=ECONOMY&q=Flex` returns only matching fare families.
 
-- [ ] **Step 2: Run tests to verify failure**
+- [x] **Step 2: Run tests to verify failure**
   Run: `cd backend; ./mvnw test -Dtest=CabinClassControllerTest`
   Expected: FAIL.
 
-- [ ] **Step 3: Write `V3__dynamic_cabin_and_pricing_multipliers.sql`**
+- [x] **Step 3: Write `V3__dynamic_cabin_and_pricing_multipliers.sql`**
   Create `cabin_classes` and seed `ECONOMY (1.00)`, `PREMIUM_ECONOMY (1.40)`, `BUSINESS (2.50)`, `FIRST (4.00)`; drop fixed `CHECK (cabin_class IN ...)` on `fare_families`, `flight_cabins`, `booking_journeys` and add FK `REFERENCES cabin_classes(code)`; add `fare_families.(price_multiplier, benefits)`, `flights.base_price` (backfill from min `flight_fares.price` or `1000000`), `booking_journeys.(cabin_class_name, benefits)` (backfill `cabin_class_name` from `cabin_classes.name`).
 
-- [ ] **Step 4: Implement `CabinClassService`, `AdminCabinClassController`, `CatalogController`, `CatalogApi`, and update `FareFamily`, `Flight`, `Booking`, `Aftersales` to use dynamic `cabin_class` String codes + `base_price` + snapshots**
+- [x] **Step 4: Implement `CabinClassService`, `AdminCabinClassController`, `CatalogController`, `CatalogApi`, and update `FareFamily`, `Flight`, `Booking`, `Aftersales` to use dynamic `cabin_class` String codes + `base_price` + snapshots**
   Validate `cabinClass` active on create; enforce `RESOURCE_IN_USE` on delete when referenced by `fare_families` or `flight_cabins`.
 
-- [ ] **Step 5: Run full backend verification**
+- [x] **Step 5: Run full backend verification**
   Run: `cd backend; ./mvnw verify`
   Expected: PASS (including `ModularityTest`).
 
-- [ ] **Step 6: Commit**
+- [x] **Step 6: Commit**
   ```bash
   git add backend/
   git commit -m "feat(catalog): add dynamic cabin classes, fare family multipliers/benefits and flight base price"
@@ -235,17 +235,17 @@
 - Consumes: Task 3 APIs (`GET /api/cabin-classes`, `/api/admin/cabin-classes`, `/api/admin/fare-families`, `/api/admin/flights`)
 - Produces: Top-level CRUD screens for Cabin Classes & Fare Families, dynamic cabin dropdowns everywhere, and base-price multiplier calculator in Flight Form
 
-- [ ] **Step 1: Regenerate OpenAPI types (`npm run gen:api`)**
-- [ ] **Step 2: Create `lib/cabin-classes.ts` and replace hardcoded 4-cabin arrays in Landing, `/flights`, `/admin/airlines/[code]`, and `lib/staff.ts`**
-- [ ] **Step 3: Build `/admin/cabin-classes` (`cabin-class-list.tsx`) and `/admin/fare-families` (`fare-family-list.tsx`)**
+- [x] **Step 1: Regenerate OpenAPI types (`npm run gen:api`)**
+- [x] **Step 2: Create `lib/cabin-classes.ts` and replace hardcoded 4-cabin arrays in Landing, `/flights`, `/admin/airlines/[code]`, and `lib/staff.ts`**
+- [x] **Step 3: Build `/admin/cabin-classes` (`cabin-class-list.tsx`) and `/admin/fare-families` (`fare-family-list.tsx`)**
   Include create/edit modal, active toggle, delete with `RESOURCE_IN_USE` error feedback, and filters (airline, cabin class, status, keyword).
-- [ ] **Step 4: Upgrade `/admin/flights/new/flight-form.tsx` and `/admin/flights/[id]/flight-detail.tsx`**
+- [x] **Step 4: Upgrade `/admin/flights/new/flight-form.tsx` and `/admin/flights/[id]/flight-detail.tsx`**
   Add `Giá cơ sở (VND)` field; auto-populate fare prices using `Math.max(1000, Math.round((basePrice * cabinMult * fareMult) / 1000) * 1000)`; track manually overridden fare IDs with a `"Tùy chỉnh"` badge and a `"Áp lại giá theo hệ số"` button.
-- [ ] **Step 5: Display `cabinClassName` and `benefits` on flight results and booking detail**
-- [ ] **Step 6: Run frontend lint & build**
+- [x] **Step 5: Display `cabinClassName` and `benefits` on flight results and booking detail**
+- [x] **Step 6: Run frontend lint & build**
   Run: `cd frontend; npm run lint; npm run build`
   Expected: PASS.
-- [ ] **Step 7: Commit**
+- [x] **Step 7: Commit**
   ```bash
   git add frontend/
   git commit -m "feat(ui): add dynamic cabin classes, fare families management and base-price auto-pricing"
