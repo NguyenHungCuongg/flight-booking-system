@@ -1,22 +1,26 @@
 "use client";
 
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import SiteHeader from "@/components/site-header";
+import WorkspaceShell from "@/components/workspace-shell";
 import { pillPrimary, pillLine } from "@/components/form";
+import type { PermissionCode } from "@/lib/permissions";
 
 export { tableBox, td, th } from "../staff/staff-ui";
 
 /**
- * Khung giao diện chuẩn cho tất cả các màn hình Admin (A-01–A-10).
+ * Khung giao diện chuẩn cho tất cả các màn hình Quản trị — uỷ quyền cho WorkspaceShell thống nhất theo quyền.
  */
-export function AdminPage({ children }: { children: ReactNode }) {
+export function AdminPage({
+  requiredPermission,
+  children,
+}: {
+  requiredPermission?: PermissionCode;
+  children: ReactNode;
+}) {
   return (
-    <div className="min-h-dvh text-ink">
-      <SiteHeader area="admin" />
-      <main className="mx-auto grid max-w-page gap-28 px-16 pt-16 pb-80 sm:px-38">
-        {children}
-      </main>
-    </div>
+    <WorkspaceShell requiredPermission={requiredPermission}>
+      {children}
+    </WorkspaceShell>
   );
 }
 

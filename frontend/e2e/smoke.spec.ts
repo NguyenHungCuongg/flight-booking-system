@@ -37,6 +37,8 @@ const PROTECTED = [
   "/admin/airlines/QH",
   "/admin/vouchers",
   "/admin/users",
+  "/admin/groups",
+  "/admin/permissions",
   "/admin/settings",
   "/admin/reports",
 ];

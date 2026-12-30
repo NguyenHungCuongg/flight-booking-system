@@ -62,12 +62,12 @@ export default function UserMenu({
           <p className="text-caption font-bold break-words">{user.fullName}</p>
           <p className="text-caption break-words text-muted">{user.email}</p>
         </div>
-        {user.role === "CUSTOMER" ? (
+        {user.customer ? (
           <Link href="/bookings" className={item}>
             Đặt chỗ của tôi
           </Link>
         ) : (
-          <Link href={homeOf(user.role)} className={item}>
+          <Link href={homeOf(user)} className={item}>
             Trang làm việc
           </Link>
         )}

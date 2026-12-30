@@ -32,7 +32,7 @@ export default function RegisterForm() {
       });
       // Tải lại hẳn trang: client router còn giữ kết quả chuyển hướng về /login của proxy.ts từ lúc chưa đăng nhập
       // (VD /checkout), router.replace sẽ dùng lại kết quả đó.
-      window.location.replace(safeNext(next, user.role));
+      window.location.replace(safeNext(next, user));
     },
     (e) => {
       if (e.code !== "EMAIL_ALREADY_USED") return false;

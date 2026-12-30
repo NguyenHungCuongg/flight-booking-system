@@ -1,6 +1,7 @@
 "use client";
 
 import Form from "next/form";
+import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { useState, type FormEvent } from "react";
 import {
@@ -18,8 +19,8 @@ import {
   PASSWORD_PATTERN,
   PASSWORD_RULE,
   SelectField,
-  pillPrimary,
   pillLine,
+  pillPrimary,
   textLink,
 } from "@/components/form";
 import { errorText } from "@/lib/admin";
@@ -30,25 +31,22 @@ import { useApi } from "@/lib/use-api";
 import { useCurrentUser } from "@/lib/use-current-user";
 
 type UserAdmin = Schemas["UserResponse"];
-
-const ROLE_LABEL: Record<string, string> = {
-  CUSTOMER: "Khách hàng",
-  STAFF: "Nhân viên",
-  ADMIN: "Quản trị viên",
-};
+type RoleOption = Schemas["RoleResponse"];
 
 export default function UserList() {
   const params = useSearchParams();
   const q = params.get("q") ?? "";
-  const role = params.get("role") ?? "";
+  const roleIdParam = params.get("roleId") ?? "";
+  const statusParam = params.get("status") ?? "";
   const currentUser = useCurrentUser();
 
   const [version, setVersion] = useState(0);
-  const query = listQuery(params, ["q", "role"]);
+  const query = listQuery(params, ["q", "roleId", "status"]);
   const usersRes = useApi<Schemas["PagedModelUserResponse"]>(
     `/admin/users?${query}`,
     version,
   );
+  const rolesRes = useApi<RoleOption[]>("/admin/roles?includeCustomer=true");
 
   const [createOpen, setCreateOpen] = useState(false);
   const [editTarget, setEditTarget] = useState<UserAdmin | null>(null);
@@ -60,6 +58,21 @@ export default function UserList() {
 
   const reload = () => setVersion((v) => v + 1);
 
+  const allRoles = rolesRes && "data" in rolesRes ? rolesRes.data : [];
+  const actorIsAdmin = allRoles.some(
+    (r) => r.admin && r.id === currentUser?.roleId,
+  );
+  const assignableInternalRoles = allRoles.filter(
+    (r) => !r.customer && (!r.admin || actorIsAdmin),
+  );
+  const adminRoleIds = new Set(allRoles.filter((r) => r.admin).map((r) => r.id));
+
+  const defaultCreateRoleId =
+    assignableInternalRoles.find((r) => r.code === "STAFF")?.id ??
+    assignableInternalRoles[0]?.id;
+
+  const hasFilters = Boolean(q || roleIdParam || statusParam);
+
   const handleCreate = async (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     setActionError(null);
@@ -70,7 +83,7 @@ export default function UserList() {
     const fullName = (fd.get("fullName") as string)?.trim();
     const phone = (fd.get("phone") as string)?.trim();
     const password = String(fd.get("password"));
-    const role = fd.get("role") as "STAFF" | "ADMIN";
+    const roleId = Number(fd.get("roleId"));
 
     try {
       await apiFetch("/admin/users", {
@@ -80,7 +93,7 @@ export default function UserList() {
           fullName,
           phone,
           password,
-          role,
+          roleId,
         } satisfies Schemas["CreateUserRequest"],
       });
       setCreateOpen(false);
@@ -125,17 +138,21 @@ export default function UserList() {
     const fd = new FormData(e.currentTarget);
     const fullName = (fd.get("fullName") as string)?.trim();
     const phone = (fd.get("phone") as string)?.trim();
-    const role = fd.get("role") as UserAdmin["role"];
+    const roleId = editTarget.customer
+      ? editTarget.roleId
+      : Number(fd.get("roleId"));
 
     try {
       await apiFetch(`/admin/users/${editTarget.id}`, {
         method: "PUT",
-        body: { fullName, phone, role },
+        body: { fullName, phone, roleId } satisfies Schemas["UpdateUserRequest"],
       });
       setEditTarget(null);
       reload();
     } catch (err: unknown) {
-      setActionError(errorText(err as ApiError) || "Không thể cập nhật tài khoản.");
+      setActionError(
+        errorText(err as ApiError) || "Không thể cập nhật tài khoản.",
+      );
     } finally {
       setLoading(false);
     }
@@ -165,13 +182,13 @@ export default function UserList() {
   };
 
   return (
-    <AdminPage>
+    <AdminPage requiredPermission="USER_MANAGE">
       <div className="flex flex-wrap items-center justify-between gap-16">
         <div>
           <h1 className="text-heading-lg font-bold">Người dùng & Tài khoản.</h1>
-          <p className="text-caption text-muted mt-4">
-            Quản trị danh sách người dùng, cấp quyền tài khoản và khoá phiên
-            truy cập (A-08).
+          <p className="mt-4 text-caption text-muted">
+            Quản trị danh sách người dùng, gán nhóm người dùng động và khoá
+            phiên truy cập (A-08).
           </p>
         </div>
         <button
@@ -180,18 +197,21 @@ export default function UserList() {
             setActionError(null);
             setCreateOpen(true);
           }}
+          disabled={assignableInternalRoles.length === 0}
           className={pillPrimary}
         >
-          + Tạo tài khoản Staff / Admin
+          + Tạo tài khoản nội bộ
         </button>
       </div>
 
-      {actionError && !createOpen && !editTarget && <Notice>{actionError}</Notice>}
+      {actionError && !createOpen && !editTarget && (
+        <Notice>{actionError}</Notice>
+      )}
 
       <Form
         action="/admin/users"
         key={params.toString()}
-        className="grid gap-16 sm:grid-cols-[1fr_200px_auto] sm:items-end"
+        className="grid gap-16 sm:grid-cols-[1fr_200px_170px_auto] sm:items-end"
       >
         <Field
           label="Tìm kiếm theo Email hoặc Họ tên"
@@ -199,15 +219,37 @@ export default function UserList() {
           defaultValue={q}
           placeholder="Nhập email hoặc tên..."
         />
-        <SelectField label="Vai trò" name="role" defaultValue={role}>
-          <option value="">Tất cả vai trò</option>
-          <option value="CUSTOMER">Khách hàng</option>
-          <option value="STAFF">Nhân viên</option>
-          <option value="ADMIN">Quản trị viên</option>
+        <SelectField
+          label="Nhóm người dùng"
+          name="roleId"
+          defaultValue={roleIdParam}
+        >
+          <option value="">Tất cả nhóm</option>
+          {allRoles.map((r) => (
+            <option key={r.id} value={String(r.id)}>
+              {r.name}
+            </option>
+          ))}
         </SelectField>
-        <button type="submit" className={pillPrimary}>
-          Tìm kiếm
-        </button>
+        <SelectField
+          label="Trạng thái"
+          name="status"
+          defaultValue={statusParam}
+        >
+          <option value="">Tất cả</option>
+          <option value="ACTIVE">Hoạt động</option>
+          <option value="LOCKED">Đã khoá</option>
+        </SelectField>
+        <div className="flex items-center gap-10">
+          <button type="submit" className={pillPrimary}>
+            Tìm kiếm
+          </button>
+          {hasFilters && (
+            <Link href="/admin/users" className={pillLine}>
+              Xoá bộ lọc
+            </Link>
+          )}
+        </div>
       </Form>
 
       {usersRes === undefined ? (
@@ -230,7 +272,7 @@ export default function UserList() {
                     <th className={th}>Họ tên</th>
                     <th className={th}>Email</th>
                     <th className={th}>Số điện thoại</th>
-                    <th className={th}>Vai trò</th>
+                    <th className={th}>Nhóm người dùng</th>
                     <th className={th}>Trạng thái</th>
                     <th className={th}>Thao tác</th>
                   </tr>
@@ -238,13 +280,17 @@ export default function UserList() {
                 <tbody>
                   {usersRes.data.content.map((u) => {
                     const isMe = currentUser?.id === u.id;
+                    const targetIsAdmin = adminRoleIds.has(u.roleId);
+                    const restrictedAdmin = targetIsAdmin && !actorIsAdmin;
                     return (
                       <tr key={u.id}>
                         <td className={td}>#{u.id}</td>
                         <td className={`${td} font-bold`}>{u.fullName}</td>
                         <td className={td}>{u.email}</td>
                         <td className={td}>{u.phone}</td>
-                        <td className={td}>{ROLE_LABEL[u.role] ?? u.role}</td>
+                        <td className={td}>
+                          <span className="font-medium">{u.roleName}</span>
+                        </td>
                         <td className={td}>
                           {u.status === "ACTIVE" ? (
                             <span className="font-bold text-ink">
@@ -259,10 +305,14 @@ export default function UserList() {
                         <td className={`${td} space-x-16 whitespace-nowrap`}>
                           {isMe ? (
                             <span
-                              className="text-muted text-caption"
+                              className="text-caption text-muted"
                               title="BR-105: Không thể tự khoá chính mình"
                             >
                               (Chính bạn)
+                            </span>
+                          ) : restrictedAdmin ? (
+                            <span className="text-caption text-muted">
+                              (Chỉ Quản trị viên)
                             </span>
                           ) : (
                             <>
@@ -318,7 +368,7 @@ export default function UserList() {
 
       {/* Modal Tạo tài khoản mới */}
       <AdminModal
-        title="Tạo tài khoản Staff hoặc Admin mới"
+        title="Tạo tài khoản nội bộ mới"
         isOpen={createOpen}
         onClose={() => setCreateOpen(false)}
       >
@@ -346,12 +396,18 @@ export default function UserList() {
               placeholder="0912345678"
             />
             <SelectField
-              label="Vai trò cấp phát"
-              name="role"
-              defaultValue="STAFF"
+              label="Nhóm người dùng"
+              name="roleId"
+              required
+              defaultValue={
+                defaultCreateRoleId ? String(defaultCreateRoleId) : ""
+              }
             >
-              <option value="STAFF">Nhân viên (STAFF)</option>
-              <option value="ADMIN">Quản trị viên (ADMIN)</option>
+              {assignableInternalRoles.map((r) => (
+                <option key={r.id} value={String(r.id)}>
+                  {r.name} ({r.code})
+                </option>
+              ))}
             </SelectField>
           </div>
           <Field
@@ -363,7 +419,7 @@ export default function UserList() {
             invalidMessage={PASSWORD_RULE}
             hint={PASSWORD_RULE}
           />
-          <div className="flex justify-end gap-11 mt-11">
+          <div className="mt-11 flex justify-end gap-11">
             <button
               type="button"
               onClick={() => setCreateOpen(false)}
@@ -388,8 +444,12 @@ export default function UserList() {
         <form onSubmit={handleUpdate} className="grid gap-16">
           {actionError && <Notice>{actionError}</Notice>}
           <div className="grid gap-4">
-            <span className="text-caption font-bold">Email đăng nhập (không thể đổi)</span>
-            <p className="font-mono text-caption text-muted">{editTarget?.email}</p>
+            <span className="text-caption font-bold">
+              Email đăng nhập (không thể đổi)
+            </span>
+            <p className="font-mono text-caption text-muted">
+              {editTarget?.email}
+            </p>
           </div>
           <Field
             label="Họ và tên"
@@ -405,18 +465,29 @@ export default function UserList() {
               required
               defaultValue={editTarget?.phone ?? ""}
             />
-            <SelectField
-              label="Vai trò"
-              name="role"
-              required
-              defaultValue={editTarget?.role ?? "CUSTOMER"}
-            >
-              <option value="CUSTOMER">Khách hàng (CUSTOMER)</option>
-              <option value="STAFF">Nhân viên (STAFF)</option>
-              <option value="ADMIN">Quản trị viên (ADMIN)</option>
-            </SelectField>
+            {editTarget?.customer ? (
+              <div className="grid content-start gap-6">
+                <span className="text-caption font-bold">Nhóm người dùng</span>
+                <p className="rounded-inner border border-line bg-tint px-12 py-10 text-caption text-muted">
+                  {editTarget.roleName} (không chuyển sang nội bộ)
+                </p>
+              </div>
+            ) : (
+              <SelectField
+                label="Nhóm người dùng"
+                name="roleId"
+                required
+                defaultValue={editTarget ? String(editTarget.roleId) : ""}
+              >
+                {assignableInternalRoles.map((r) => (
+                  <option key={r.id} value={String(r.id)}>
+                    {r.name} ({r.code})
+                  </option>
+                ))}
+              </SelectField>
+            )}
           </div>
-          <div className="flex justify-end gap-11 mt-11">
+          <div className="mt-11 flex justify-end gap-11">
             <button
               type="button"
               onClick={() => setEditTarget(null)}

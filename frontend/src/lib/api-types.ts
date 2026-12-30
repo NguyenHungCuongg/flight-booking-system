@@ -84,6 +84,38 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/admin/roles/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put: operations["update_2"];
+        post?: never;
+        delete: operations["delete_1"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/permissions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["matrix"];
+        put: operations["update_3"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/admin/flights/{id}": {
         parameters: {
             query?: never;
@@ -92,9 +124,9 @@ export interface paths {
             cookie?: never;
         };
         get: operations["detail"];
-        put: operations["update_2"];
+        put: operations["update_4"];
         post?: never;
-        delete: operations["delete_1"];
+        delete: operations["delete_2"];
         options?: never;
         head?: never;
         patch?: never;
@@ -108,9 +140,9 @@ export interface paths {
             cookie?: never;
         };
         get?: never;
-        put: operations["update_3"];
+        put: operations["update_5"];
         post?: never;
-        delete: operations["delete_2"];
+        delete: operations["delete_3"];
         options?: never;
         head?: never;
         patch?: never;
@@ -124,9 +156,9 @@ export interface paths {
             cookie?: never;
         };
         get?: never;
-        put: operations["update_4"];
+        put: operations["update_6"];
         post?: never;
-        delete: operations["delete_3"];
+        delete: operations["delete_4"];
         options?: never;
         head?: never;
         patch?: never;
@@ -140,9 +172,9 @@ export interface paths {
             cookie?: never;
         };
         get?: never;
-        put: operations["update_5"];
+        put: operations["update_7"];
         post?: never;
-        delete: operations["delete_4"];
+        delete: operations["delete_5"];
         options?: never;
         head?: never;
         patch?: never;
@@ -156,9 +188,9 @@ export interface paths {
             cookie?: never;
         };
         get?: never;
-        put: operations["update_6"];
+        put: operations["update_8"];
         post?: never;
-        delete: operations["delete_5"];
+        delete: operations["delete_6"];
         options?: never;
         head?: never;
         patch?: never;
@@ -484,6 +516,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/admin/roles": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["list"];
+        put?: never;
+        post: operations["create_2"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/admin/flights": {
         parameters: {
             query?: never;
@@ -493,7 +541,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        post: operations["create_2"];
+        post: operations["create_3"];
         delete?: never;
         options?: never;
         head?: never;
@@ -523,22 +571,6 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get: operations["list"];
-        put?: never;
-        post: operations["create_3"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/admin/airlines": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
         get: operations["list_1"];
         put?: never;
         post: operations["create_4"];
@@ -548,7 +580,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/admin/airlines/{code}/fare-families": {
+    "/api/admin/airlines": {
         parameters: {
             query?: never;
             header?: never;
@@ -564,7 +596,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/admin/airlines/{code}/baggage-options": {
+    "/api/admin/airlines/{code}/fare-families": {
         parameters: {
             query?: never;
             header?: never;
@@ -574,6 +606,22 @@ export interface paths {
         get: operations["list_3"];
         put?: never;
         post: operations["create_6"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/airlines/{code}/baggage-options": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["list_4"];
+        put?: never;
+        post: operations["create_7"];
         delete?: never;
         options?: never;
         head?: never;
@@ -635,7 +683,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get: operations["list_4"];
+        get: operations["list_5"];
         put?: never;
         post?: never;
         delete?: never;
@@ -891,7 +939,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get: operations["list_5"];
+        get: operations["list_6"];
         put?: never;
         post?: never;
         delete?: never;
@@ -962,10 +1010,16 @@ export interface components {
             email: string;
             fullName: string;
             phone: string;
-            /** @enum {string} */
-            role: "CUSTOMER" | "STAFF" | "ADMIN";
+            /** Format: int64 */
+            roleId: number;
+            roleCode: string;
+            roleName: string;
+            customer: boolean;
             /** @enum {string} */
             status: "ACTIVE" | "LOCKED";
+            permissions: string[];
+            /** Format: date-time */
+            createdAt: string;
         };
         ChangePasswordRequest: {
             currentPassword: string;
@@ -1016,12 +1070,37 @@ export interface components {
         UpdateUserRequest: {
             fullName: string;
             phone: string;
-            /** @enum {string} */
-            role: "CUSTOMER" | "STAFF" | "ADMIN";
+            /** Format: int64 */
+            roleId: number;
         };
         UpdateSettingRequest: {
             /** Format: int32 */
             value: number;
+        };
+        UpdateRoleRequest: {
+            name: string;
+            description?: string;
+        };
+        RoleResponse: {
+            /** Format: int64 */
+            id: number;
+            code: string;
+            name: string;
+            description: string;
+            system: boolean;
+            admin: boolean;
+            customer: boolean;
+            /** Format: int64 */
+            userCount: number;
+            /** Format: date-time */
+            createdAt: string;
+        };
+        UpdatePermissionRequest: {
+            /** Format: int64 */
+            roleId: number;
+            /** @enum {string} */
+            permissionCode: "USER_MANAGE" | "ROLE_MANAGE" | "PERMISSION_MANAGE" | "SETTINGS_MANAGE" | "AIRPORT_MANAGE" | "AIRLINE_MANAGE" | "CABIN_CLASS_MANAGE" | "FARE_FAMILY_MANAGE" | "FLIGHT_MANAGE" | "VOUCHER_MANAGE" | "REPORT_VIEW" | "BOOKING_MANAGE" | "REFUND_MANAGE" | "FLIGHT_MANIFEST_VIEW";
+            granted: boolean;
         };
         CabinSeats: {
             /** @enum {string} */
@@ -1369,8 +1448,13 @@ export interface components {
             password?: string;
             fullName: string;
             phone: string;
-            /** @enum {string} */
-            role: "CUSTOMER" | "STAFF" | "ADMIN";
+            /** Format: int64 */
+            roleId: number;
+        };
+        CreateRoleRequest: {
+            code: string;
+            name: string;
+            description?: string;
         };
         NewFlights: {
             airlineCode: string;
@@ -1806,6 +1890,28 @@ export interface components {
             /** Format: int64 */
             netRevenue: number;
         };
+        PermissionItem: {
+            code: string;
+            name: string;
+            screenName: string;
+            moduleGroup: string;
+            /** Format: int32 */
+            displayOrder: number;
+            lockedForAdmin: boolean;
+        };
+        PermissionMatrixResponse: {
+            permissions: components["schemas"]["PermissionItem"][];
+            roles: components["schemas"]["RoleMatrixColumn"][];
+        };
+        RoleMatrixColumn: {
+            /** Format: int64 */
+            id: number;
+            code: string;
+            name: string;
+            system: boolean;
+            admin: boolean;
+            permissions: string[];
+        };
     };
     responses: never;
     parameters: never;
@@ -1997,6 +2103,94 @@ export interface operations {
             };
         };
     };
+    update_2: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateRoleRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["RoleResponse"];
+                };
+            };
+        };
+    };
+    delete_1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    matrix: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["PermissionMatrixResponse"];
+                };
+            };
+        };
+    };
+    update_3: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdatePermissionRequest"];
+            };
+        };
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
     detail: {
         parameters: {
             query?: never;
@@ -2019,7 +2213,7 @@ export interface operations {
             };
         };
     };
-    update_2: {
+    update_4: {
         parameters: {
             query?: never;
             header?: never;
@@ -2045,7 +2239,7 @@ export interface operations {
             };
         };
     };
-    delete_1: {
+    delete_2: {
         parameters: {
             query?: never;
             header?: never;
@@ -2065,7 +2259,7 @@ export interface operations {
             };
         };
     };
-    update_3: {
+    update_5: {
         parameters: {
             query?: never;
             header?: never;
@@ -2091,7 +2285,7 @@ export interface operations {
             };
         };
     };
-    delete_2: {
+    delete_3: {
         parameters: {
             query?: never;
             header?: never;
@@ -2111,7 +2305,7 @@ export interface operations {
             };
         };
     };
-    update_4: {
+    update_6: {
         parameters: {
             query?: never;
             header?: never;
@@ -2137,7 +2331,7 @@ export interface operations {
             };
         };
     };
-    delete_3: {
+    delete_4: {
         parameters: {
             query?: never;
             header?: never;
@@ -2157,7 +2351,7 @@ export interface operations {
             };
         };
     };
-    update_5: {
+    update_7: {
         parameters: {
             query?: never;
             header?: never;
@@ -2183,7 +2377,7 @@ export interface operations {
             };
         };
     };
-    delete_4: {
+    delete_5: {
         parameters: {
             query?: never;
             header?: never;
@@ -2203,7 +2397,7 @@ export interface operations {
             };
         };
     };
-    update_6: {
+    update_8: {
         parameters: {
             query?: never;
             header?: never;
@@ -2229,7 +2423,7 @@ export interface operations {
             };
         };
     };
-    delete_5: {
+    delete_6: {
         parameters: {
             query?: never;
             header?: never;
@@ -2743,7 +2937,8 @@ export interface operations {
         parameters: {
             query: {
                 q?: string;
-                role?: "CUSTOMER" | "STAFF" | "ADMIN";
+                roleId?: number;
+                status?: "ACTIVE" | "LOCKED";
                 pageable: components["schemas"]["Pageable"];
             };
             header?: never;
@@ -2787,7 +2982,53 @@ export interface operations {
             };
         };
     };
+    list: {
+        parameters: {
+            query?: {
+                includeCustomer?: boolean;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["RoleResponse"][];
+                };
+            };
+        };
+    };
     create_2: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateRoleRequest"];
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["RoleResponse"];
+                };
+            };
+        };
+    };
+    create_3: {
         parameters: {
             query?: never;
             header?: never;
@@ -2833,7 +3074,7 @@ export interface operations {
             };
         };
     };
-    list: {
+    list_1: {
         parameters: {
             query?: never;
             header?: never;
@@ -2853,7 +3094,7 @@ export interface operations {
             };
         };
     };
-    create_3: {
+    create_4: {
         parameters: {
             query?: never;
             header?: never;
@@ -2877,7 +3118,7 @@ export interface operations {
             };
         };
     };
-    list_1: {
+    list_2: {
         parameters: {
             query?: never;
             header?: never;
@@ -2897,7 +3138,7 @@ export interface operations {
             };
         };
     };
-    create_4: {
+    create_5: {
         parameters: {
             query?: never;
             header?: never;
@@ -2921,7 +3162,7 @@ export interface operations {
             };
         };
     };
-    list_2: {
+    list_3: {
         parameters: {
             query?: never;
             header?: never;
@@ -2943,7 +3184,7 @@ export interface operations {
             };
         };
     };
-    create_5: {
+    create_6: {
         parameters: {
             query?: never;
             header?: never;
@@ -2969,7 +3210,7 @@ export interface operations {
             };
         };
     };
-    list_3: {
+    list_4: {
         parameters: {
             query?: never;
             header?: never;
@@ -2991,7 +3232,7 @@ export interface operations {
             };
         };
     };
-    create_6: {
+    create_7: {
         parameters: {
             query?: never;
             header?: never;
@@ -3089,7 +3330,7 @@ export interface operations {
             };
         };
     };
-    list_4: {
+    list_5: {
         parameters: {
             query: {
                 from?: string;
@@ -3456,7 +3697,7 @@ export interface operations {
             };
         };
     };
-    list_5: {
+    list_6: {
         parameters: {
             query?: never;
             header?: never;

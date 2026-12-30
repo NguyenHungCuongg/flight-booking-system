@@ -3,8 +3,9 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import type { ReactNode } from "react";
-import SiteHeader from "@/components/site-header";
+import WorkspaceShell from "@/components/workspace-shell";
 import { textLink } from "@/components/form";
+import type { PermissionCode } from "@/lib/permissions";
 import {
   DEFAULT_PAGE_SIZE,
   PAGE_SIZES,
@@ -21,16 +22,19 @@ export const td =
   "border-t border-line px-8 py-9 text-left text-table align-top first:pl-16 last:pr-16";
 
 /**
- * Khung trang dùng chung cho các màn hình của Staff (S-01–S-06).
+ * Khung trang dùng chung cho các màn hình vận hành (S-01–S-06) — uỷ quyền cho WorkspaceShell thống nhất theo quyền.
  */
-export function StaffPage({ children }: { children: ReactNode }) {
+export function StaffPage({
+  requiredPermission,
+  children,
+}: {
+  requiredPermission?: PermissionCode;
+  children: ReactNode;
+}) {
   return (
-    <div className="min-h-dvh">
-      <SiteHeader area="staff" />
-      <main className="mx-auto grid max-w-page gap-28 px-16 pt-16 pb-80 sm:px-38">
-        {children}
-      </main>
-    </div>
+    <WorkspaceShell requiredPermission={requiredPermission}>
+      {children}
+    </WorkspaceShell>
   );
 }
 

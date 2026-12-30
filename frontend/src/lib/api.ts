@@ -1,12 +1,12 @@
 /** Gọi API backend qua rewrites /api/* (next.config.ts). Mọi lời gọi ghi phải đi qua apiFetch (lộ trình §5). */
 
 import type { components } from "./api-types";
+import { firstAllowedRoute } from "./permissions";
 
 /** Kiểu schema của backend, sinh bằng `npm run gen:api` vào api-types.ts (không sửa tay file đó). */
 export type Schemas = components["schemas"];
 
 export type User = Schemas["UserResponse"];
-export type Role = User["role"];
 
 export type FieldError = { field: string; message: string };
 
@@ -81,19 +81,13 @@ export async function apiFetch<T>(
   );
 }
 
-const HOME: Record<Role, string> = {
-  CUSTOMER: "/bookings",
-  STAFF: "/staff/bookings",
-  ADMIN: "/admin/flights",
-};
-
-/** Trang mặc định sau đăng nhập (APP_FLOW §1). */
-export function homeOf(role: Role) {
-  return HOME[role];
+/** Trang mặc định sau đăng nhập: khách hàng về /bookings, nhân sự nội bộ về màn hình đầu tiên có quyền. */
+export function homeOf(user: User) {
+  return firstAllowedRoute(user);
 }
 
 /** Chỉ nhận đường dẫn trong site cho tham số next, chặn open redirect (//evil.com, /\evil.com, https://...). */
-export function safeNext(next: string | null, role: Role) {
+export function safeNext(next: string | null, user: User) {
   if (
     next &&
     next.startsWith("/") &&
@@ -102,5 +96,5 @@ export function safeNext(next: string | null, role: Role) {
   ) {
     return next;
   }
-  return homeOf(role);
+  return homeOf(user);
 }

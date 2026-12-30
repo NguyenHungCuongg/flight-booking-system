@@ -13,13 +13,7 @@ import {
   useSubmit,
 } from "@/components/form";
 import SiteHeader from "@/components/site-header";
-import { ApiError, apiFetch, type Role, type User } from "@/lib/api";
-
-const ROLE_LABEL: Record<Role, string> = {
-  CUSTOMER: "Khách hàng",
-  STAFF: "Nhân viên",
-  ADMIN: "Quản trị viên",
-};
+import { ApiError, apiFetch, type User } from "@/lib/api";
 
 const LOGIN_AGAIN = "/login?next=%2Faccount";
 
@@ -223,7 +217,7 @@ export default function AccountView() {
                 <span className="mx-11 text-line-strong" aria-hidden="true">
                   /
                 </span>
-                {ROLE_LABEL[user.role]}
+                {user.roleName}
               </p>
             </div>
             <Section
