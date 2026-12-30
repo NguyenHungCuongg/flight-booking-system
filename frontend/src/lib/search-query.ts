@@ -1,7 +1,8 @@
 import { first, last } from "@/app/flights/itineraries";
-import { CABINS } from "@/components/landing/data";
 import type { SearchForm } from "@/components/landing/search-context";
 import type { Selection } from "./selection";
+
+const CABIN_CODE_RE = /^[A-Z0-9_]{2,30}$/;
 
 const count = (v: string | null) => {
   const n = v === null || v === "" ? NaN : Number(v);
@@ -23,8 +24,8 @@ export function formFromParams(params: URLSearchParams): Partial<SearchForm> {
     const n = count(params.get(key));
     if (n !== undefined) form[key] = n;
   }
-  const cabin = CABINS.find((c) => c.id === params.get("cabin"));
-  if (cabin) form.cabin = cabin.id;
+  const cabin = params.get("cabin")?.trim();
+  if (cabin && CABIN_CODE_RE.test(cabin)) form.cabin = cabin;
   return form;
 }
 

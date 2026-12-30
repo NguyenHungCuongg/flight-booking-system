@@ -35,6 +35,8 @@ const PROTECTED = [
   "/admin/airports",
   "/admin/airlines",
   "/admin/airlines/QH",
+  "/admin/cabin-classes",
+  "/admin/fare-families",
   "/admin/vouchers",
   "/admin/users",
   "/admin/groups",

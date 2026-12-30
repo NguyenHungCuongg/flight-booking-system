@@ -35,6 +35,12 @@ test.describe("permissions.ts pure helpers", () => {
     expect(canAccessPath(flightMgr, "/staff/flights")).toBe(true);
     expect(canAccessPath(flightMgr, "/admin/flights")).toBe(true);
     expect(canAccessPath(flightMgr, "/admin/vouchers")).toBe(false);
+    expect(requiredPermissionsForPath("/admin/cabin-classes")).toEqual([
+      "CABIN_CLASS_MANAGE",
+    ]);
+    expect(requiredPermissionsForPath("/admin/fare-families")).toEqual([
+      "FARE_FAMILY_MANAGE",
+    ]);
   });
 
   test("firstAllowedRoute picks first matching screen in sidebar order", () => {

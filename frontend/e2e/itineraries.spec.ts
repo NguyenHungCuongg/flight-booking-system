@@ -46,6 +46,8 @@ function trip(
       fareFamilyId: totalPrice,
       name: "Eco",
       cabinClass: "ECONOMY",
+      cabinClassName: "Phổ thông",
+      benefits: "",
       carryOnKg: 7,
       checkedBaggageKg: 0,
       refundable: false,

@@ -25,18 +25,31 @@ import { apiFetch, type ApiError, type Schemas } from "@/lib/api";
 import { vnd } from "@/app/flights/itineraries";
 import { errorText } from "@/lib/admin";
 import { clock, dmy, useNow } from "@/lib/booking";
+import { suggestedPrice } from "@/lib/cabin-classes";
 import { cabinLabel, FLIGHT_STATUS } from "@/lib/staff";
 import { useApi } from "@/lib/use-api";
 
 type Detail = Schemas["FlightDetail"];
+type CabinClass = Schemas["CabinClassResponse"];
+type FareFamily = Schemas["FareFamilyResponse"];
 
 export default function FlightDetailView() {
   const id = Number(useParams<{ id: string }>().id);
   const router = useRouter();
   const [version, setVersion] = useState(0);
   const detailRes = useApi<Detail>(`/admin/flights/${id}`, version);
+  const airlineCode =
+    detailRes && "data" in detailRes ? detailRes.data.flight.airlineCode : null;
+
+  const cabinsRes = useApi<CabinClass[]>(airlineCode ? "/admin/cabin-classes" : null);
+  const airlineFaresRes = useApi<FareFamily[]>(
+    airlineCode ? `/admin/airlines/${airlineCode}/fare-families` : null,
+  );
 
   const [editOpen, setEditOpen] = useState(false);
+  const [editBasePrice, setEditBasePrice] = useState<number>(1_000_000);
+  const [editManualFares, setEditManualFares] = useState<Record<number, number>>({});
+
   const [cancelOpen, setCancelOpen] = useState(false);
   const [deleteOpen, setDeleteOpen] = useState(false);
 
@@ -46,6 +59,66 @@ export default function FlightDetailView() {
   // BR-87: chuyến đã cất cánh không sửa, không huỷ được. Giờ chỉ đọc sau khi hydrate (server: null).
   const now = useNow();
   const reload = () => setVersion((v) => v + 1);
+
+  const cabinMultByCode = new Map(
+    (cabinsRes && "data" in cabinsRes ? cabinsRes.data : []).map((c) => [
+      c.code,
+      Number(c.priceMultiplier),
+    ]),
+  );
+  const fareMultById = new Map(
+    (airlineFaresRes && "data" in airlineFaresRes
+      ? airlineFaresRes.data
+      : []
+    ).map((f) => [f.id, Number(f.priceMultiplier)]),
+  );
+
+  const calcEditSuggested = (
+    base: number,
+    fareFamilyId: number,
+    cabinClass: string,
+  ) =>
+    suggestedPrice(
+      base,
+      cabinMultByCode.get(cabinClass) ?? 1,
+      fareMultById.get(fareFamilyId) ?? 1,
+    );
+
+  const openEditModal = () => {
+    if (!detailRes || !("data" in detailRes)) return;
+    const d = detailRes.data;
+    const base =
+      d.flight.basePrice ??
+      (d.fares.length > 0 ? Math.min(...d.fares.map((f) => f.price)) : 1_000_000);
+    const overrides: Record<number, number> = {};
+    for (const f of d.fares) {
+      const auto = calcEditSuggested(base, f.fareFamilyId, f.cabinClass);
+      if (f.price !== auto) {
+        overrides[f.fareFamilyId] = f.price;
+      }
+    }
+    setEditBasePrice(base);
+    setEditManualFares(overrides);
+    setActionError(null);
+    setEditOpen(true);
+  };
+
+  const handleEditFareChange = (
+    fareFamilyId: number,
+    cabinClass: string,
+    nextPrice: number,
+  ) => {
+    const auto = calcEditSuggested(editBasePrice, fareFamilyId, cabinClass);
+    setEditManualFares((prev) => {
+      const next = { ...prev };
+      if (nextPrice === auto) {
+        delete next[fareFamilyId];
+      } else {
+        next[fareFamilyId] = nextPrice;
+      }
+      return next;
+    });
+  };
 
   const handleUpdate = async (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
@@ -65,7 +138,9 @@ export default function FlightDetailView() {
 
     const fares = detailRes.data.fares.map((f) => ({
       fareFamilyId: f.fareFamilyId,
-      price: Number(fd.get(`fare_${f.fareFamilyId}`)),
+      price:
+        editManualFares[f.fareFamilyId] ??
+        calcEditSuggested(editBasePrice, f.fareFamilyId, f.cabinClass),
     }));
 
     try {
@@ -75,6 +150,7 @@ export default function FlightDetailView() {
           departureTime,
           arrivalTime,
           aircraftModel,
+          basePrice: editBasePrice,
           cabins,
           fares,
         } satisfies Schemas["FlightChanges"],
@@ -171,10 +247,7 @@ export default function FlightDetailView() {
                   <>
                     <button
                       type="button"
-                      onClick={() => {
-                        setActionError(null);
-                        setEditOpen(true);
-                      }}
+                      onClick={openEditModal}
                       className={pillLine}
                     >
                       Sửa chuyến bay
@@ -214,6 +287,14 @@ export default function FlightDetailView() {
                   }
                 />
               </p>
+              {detailRes.data.flight.basePrice ? (
+                <p className="text-caption text-muted mt-8">
+                  Giá cơ sở:{" "}
+                  <strong className="text-ink">
+                    {vnd(detailRes.data.flight.basePrice)}
+                  </strong>
+                </p>
+              ) : null}
             </div>
             <div className="card p-16">
               <span className="text-caption text-muted">
@@ -271,7 +352,7 @@ export default function FlightDetailView() {
                     return (
                       <tr key={c.cabinClass}>
                         <td className={`${td} font-bold`}>
-                          {cabinLabel(c.cabinClass)}
+                          {c.cabinClassName || cabinLabel(c.cabinClass)}
                         </td>
                         <td className={td}>{c.totalSeats} ghế</td>
                         <td className={td}>{c.availableSeats} ghế</td>
@@ -305,7 +386,9 @@ export default function FlightDetailView() {
                   {detailRes.data.fares.map((f) => (
                     <tr key={f.fareFamilyId}>
                       <td className={`${td} font-bold`}>{f.fareFamilyName}</td>
-                      <td className={td}>{cabinLabel(f.cabinClass)}</td>
+                      <td className={td}>
+                        {f.cabinClassName || cabinLabel(f.cabinClass)}
+                      </td>
                       <td className={`${td} font-bold`}>{vnd(f.price)}</td>
                     </tr>
                   ))}
@@ -360,7 +443,7 @@ export default function FlightDetailView() {
                   return (
                     <Field
                       key={c.cabinClass}
-                      label={`Tổng ghế ${cabinLabel(c.cabinClass)} (tối thiểu ${minSeats})`}
+                      label={`Tổng ghế ${c.cabinClassName || cabinLabel(c.cabinClass)} (tối thiểu ${minSeats})`}
                       name={`cabin_${c.cabinClass}`}
                       type="number"
                       min={minSeats}
@@ -372,21 +455,74 @@ export default function FlightDetailView() {
               </div>
 
               <div className="border-t border-line pt-16 grid gap-11">
+                <div className="flex flex-wrap items-end justify-between gap-12">
+                  <div className="flex-1 min-w-200">
+                    <Field
+                      label="Giá cơ sở (₫)"
+                      name="basePrice"
+                      type="number"
+                      min={1000}
+                      step={10000}
+                      required
+                      value={editBasePrice}
+                      onChange={(e) =>
+                        setEditBasePrice(Number(e.target.value || 0))
+                      }
+                    />
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setEditManualFares({})}
+                    className={pillLine}
+                  >
+                    Áp lại giá theo hệ số
+                  </button>
+                </div>
                 <span className="text-caption font-bold">
                   Cập nhật giá bán theo gói (BR-86)
                 </span>
-                {detailRes.data.fares.map((f) => (
-                  <Field
-                    key={f.fareFamilyId}
-                    label={`Giá vé ${f.fareFamilyName} (₫)`}
-                    name={`fare_${f.fareFamilyId}`}
-                    type="number"
-                    min={1}
-                    step={10000}
-                    required
-                    defaultValue={f.price}
-                  />
-                ))}
+                {detailRes.data.fares.map((f) => {
+                  const auto = calcEditSuggested(
+                    editBasePrice,
+                    f.fareFamilyId,
+                    f.cabinClass,
+                  );
+                  const currentVal = editManualFares[f.fareFamilyId] ?? auto;
+                  const isOverridden =
+                    editManualFares[f.fareFamilyId] !== undefined &&
+                    editManualFares[f.fareFamilyId] !== auto;
+                  return (
+                    <div key={f.fareFamilyId} className="grid gap-4">
+                      <div className="flex items-center justify-between gap-8">
+                        <span className="text-badge text-muted">
+                          {f.cabinClassName || cabinLabel(f.cabinClass)} · gợi ý{" "}
+                          {vnd(auto)}
+                        </span>
+                        {isOverridden && (
+                          <span className="rounded-badge bg-warn-soft px-8 py-2 text-badge font-bold text-warn">
+                            Tùy chỉnh
+                          </span>
+                        )}
+                      </div>
+                      <Field
+                        label={`Giá vé ${f.fareFamilyName} (₫)`}
+                        name={`fare_${f.fareFamilyId}`}
+                        type="number"
+                        min={1}
+                        step={1000}
+                        required
+                        value={currentVal}
+                        onChange={(e) =>
+                          handleEditFareChange(
+                            f.fareFamilyId,
+                            f.cabinClass,
+                            Number(e.target.value || 0),
+                          )
+                        }
+                      />
+                    </div>
+                  );
+                })}
               </div>
 
               <div className="flex justify-end gap-11 mt-11">

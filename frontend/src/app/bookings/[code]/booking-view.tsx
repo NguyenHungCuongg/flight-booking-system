@@ -87,7 +87,9 @@ export function BookingBody({
         <Section title="Hành trình">
           {booking.journeys.map((j) => {
             const cabin =
-              CABINS.find((c) => c.id === j.cabinClass)?.label ?? j.cabinClass;
+              j.cabinClassName ||
+              CABINS.find((c) => c.id === j.cabinClass)?.label ||
+              j.cabinClass;
             const acts = journeyActions(booking, j, now);
             const dirSlug = j.direction.toLowerCase();
             return (
@@ -111,6 +113,11 @@ export function BookingBody({
                 <p className="text-caption text-muted">
                   {`${j.fareFamilyName}, ${cabin}. ${fareRules(j).join(", ")}.`}
                 </p>
+                {j.benefits && (
+                  <p className="text-caption text-ink-2">
+                    Quyền lợi gói giá: {j.benefits}
+                  </p>
+                )}
                 {!staff && (acts.refund || acts.change) && (
                   <div className="flex flex-wrap gap-16 text-caption">
                     {acts.refund && (

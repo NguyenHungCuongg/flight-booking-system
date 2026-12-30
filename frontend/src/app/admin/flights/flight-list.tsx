@@ -148,7 +148,7 @@ export default function AdminFlightList() {
                         f.aircraftModel ?? "",
                         FLIGHT_STATUS[f.status] ?? f.status,
                         f.cabins
-                          .map((c) => `${cabinLabel(c.cabinClass)}: ${c.availableSeats}/${c.totalSeats}`)
+                          .map((c) => `${c.cabinClassName || cabinLabel(c.cabinClass)}: ${c.availableSeats}/${c.totalSeats}`)
                           .join("; "),
                       ]),
                     )
@@ -201,7 +201,7 @@ export default function AdminFlightList() {
                         <td className={td}>
                           {f.cabins.map((c) => (
                             <p key={c.cabinClass} className="whitespace-nowrap">
-                              {`${cabinLabel(c.cabinClass)}: ${c.availableSeats}/${c.totalSeats}`}
+                              {`${c.cabinClassName || cabinLabel(c.cabinClass)}: ${c.availableSeats}/${c.totalSeats}`}
                             </p>
                           ))}
                         </td>

@@ -46,8 +46,12 @@ test("formFromParams không có tham số thì chỉ là một chiều", () => {
   expect(formFromParams(new URLSearchParams())).toEqual({ trip: "oneway" });
 });
 
-test("formFromParams bỏ qua hạng ghế và số khách sai", () => {
-  expect(formFromParams(new URLSearchParams("cabin=XYZ&adults=abc"))).toEqual({
+test("formFromParams chấp nhận mã hạng ghế động và bỏ qua mã/số khách sai", () => {
+  expect(formFromParams(new URLSearchParams("cabin=SKYBOSS"))).toEqual({
+    trip: "oneway",
+    cabin: "SKYBOSS",
+  });
+  expect(formFromParams(new URLSearchParams("cabin=bad-cabin!&adults=abc"))).toEqual({
     trip: "oneway",
   });
 });

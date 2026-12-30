@@ -13,13 +13,15 @@ import {
   textLink,
 } from "@/components/form";
 import { apiFetch, type ApiError, type Schemas } from "@/lib/api";
+import { vnd } from "@/app/flights/itineraries";
 import { useAirports } from "@/lib/airports";
 import { errorText, WEEKDAY_OPTIONS } from "@/lib/admin";
-import { cabinLabel } from "@/lib/staff";
+import { suggestedPrice } from "@/lib/cabin-classes";
 import { useApi } from "@/lib/use-api";
 
 type CreatedFlights = Schemas["CreatedFlights"];
 type FareFamily = Schemas["FareFamilyResponse"];
+type CabinClass = Schemas["CabinClassResponse"];
 type NewFlights = Schemas["NewFlights"];
 
 /** Thứ 2 (1) … Chủ nhật (7) của WEEKDAY_OPTIONS sang DayOfWeek của backend. */
@@ -33,9 +35,12 @@ const DAY_OF_WEEK: NewFlights["daysOfWeek"] = [
   "SUNDAY",
 ];
 
+const DEFAULT_BASE_PRICE = 1_500_000;
+
 export default function FlightCreateForm() {
   const { airports, failed: airportsFailed } = useAirports();
   const airlinesRes = useApi<Schemas["AirlineResponse"][]>("/airlines");
+  const cabinsRes = useApi<CabinClass[]>("/admin/cabin-classes");
 
   // Chưa chọn thì lấy hãng đầu tiên của danh sách.
   const [chosenAirline, setSelectedAirline] = useState<string>("");
@@ -48,8 +53,20 @@ export default function FlightCreateForm() {
     selectedAirline ? `/admin/airlines/${selectedAirline}/fare-families` : null,
   );
   const loadingFares = faresRes === undefined;
+
+  const activeCabins =
+    cabinsRes && "data" in cabinsRes
+      ? cabinsRes.data.filter((c) => c.active)
+      : [];
+  const cabinByCode = new Map(activeCabins.map((c) => [c.code, c]));
   const fareFamilies =
-    faresRes && "data" in faresRes ? faresRes.data.filter((f) => f.active) : [];
+    faresRes && "data" in faresRes
+      ? faresRes.data.filter((f) => f.active && cabinByCode.has(f.cabinClass))
+      : [];
+
+  // Giá cơ sở và các dòng gói giá bị sửa tay (override) để không bị ghi đè khi đổi giá cơ sở.
+  const [basePrice, setBasePrice] = useState<number>(DEFAULT_BASE_PRICE);
+  const [manualFares, setManualFares] = useState<Record<number, number>>({});
 
   // Chế độ tạo: 'single' (lẻ 1 ngày) hoặc 'recurring' (hàng loạt nhiều ngày)
   const [mode, setMode] = useState<"single" | "recurring">("single");
@@ -63,6 +80,12 @@ export default function FlightCreateForm() {
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
 
+  const calcSuggested = (ff: FareFamily) => {
+    const cabinMult = Number(cabinByCode.get(ff.cabinClass)?.priceMultiplier ?? 1);
+    const fareMult = Number(ff.priceMultiplier ?? 1);
+    return suggestedPrice(basePrice, cabinMult, fareMult);
+  };
+
   const toggleDay = (day: number) => {
     setSelectedDays((prev) =>
       prev.includes(day)
@@ -70,6 +93,26 @@ export default function FlightCreateForm() {
         : [...prev, day].sort(),
     );
   };
+
+  const handleFarePriceChange = (ff: FareFamily, nextVal: number) => {
+    const auto = calcSuggested(ff);
+    setManualFares((prev) => {
+      const next = { ...prev };
+      if (nextVal === auto) {
+        delete next[ff.id];
+      } else {
+        next[ff.id] = nextVal;
+      }
+      return next;
+    });
+  };
+
+  const resetAllOverrides = () => setManualFares({});
+  const overrideCount = fareFamilies.filter(
+    (ff) =>
+      manualFares[ff.id] !== undefined &&
+      manualFares[ff.id] !== calcSuggested(ff),
+  ).length;
 
   const handleSubmit = async (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
@@ -95,6 +138,12 @@ export default function FlightCreateForm() {
       return;
     }
 
+    if (!Number.isFinite(basePrice) || basePrice <= 0) {
+      setError("Giá cơ sở chuyến bay phải lớn hơn 0.");
+      setSubmitting(false);
+      return;
+    }
+
     if (mode === "recurring" && selectedDays.length === 0) {
       setError(
         "Vui lòng chọn ít nhất một thứ trong tuần để tạo chuyến định kỳ.",
@@ -103,25 +152,13 @@ export default function FlightCreateForm() {
       return;
     }
 
-    // Ghế theo hạng: ít nhất 1 hạng có ghế > 0
-    const cabins = [
-      {
-        cabinClass: "ECONOMY" as const,
-        totalSeats: Number(fd.get("cabin_ECONOMY") || 0),
-      },
-      {
-        cabinClass: "PREMIUM_ECONOMY" as const,
-        totalSeats: Number(fd.get("cabin_PREMIUM_ECONOMY") || 0),
-      },
-      {
-        cabinClass: "BUSINESS" as const,
-        totalSeats: Number(fd.get("cabin_BUSINESS") || 0),
-      },
-      {
-        cabinClass: "FIRST" as const,
-        totalSeats: Number(fd.get("cabin_FIRST") || 0),
-      },
-    ].filter((c) => c.totalSeats > 0);
+    // Ghế theo hạng động: ít nhất 1 hạng có ghế > 0
+    const cabins = activeCabins
+      .map((c) => ({
+        cabinClass: c.code,
+        totalSeats: Number(fd.get(`cabin_${c.code}`) || 0),
+      }))
+      .filter((c) => c.totalSeats > 0);
 
     if (cabins.length === 0) {
       setError(
@@ -137,7 +174,7 @@ export default function FlightCreateForm() {
       .filter((f) => cabinClasses.has(f.cabinClass))
       .map((f) => ({
         fareFamilyId: f.id,
-        price: Number(fd.get(`fare_${f.id}`) || 0),
+        price: manualFares[f.id] ?? calcSuggested(f),
       }))
       .filter((f) => f.price > 0);
 
@@ -149,7 +186,6 @@ export default function FlightCreateForm() {
       return;
     }
 
-    // Payload NewFlights theo TDD §8.7
     const payload: NewFlights = {
       airlineCode: selectedAirline,
       flightNumber,
@@ -159,12 +195,12 @@ export default function FlightCreateForm() {
       durationMinutes,
       fromDate: startDate,
       toDate: endDate,
-      // Chuyến lẻ: khoảng một ngày, mọi thứ trong tuần (backend bắt buộc daysOfWeek khác rỗng).
       daysOfWeek:
         mode === "single"
           ? DAY_OF_WEEK
           : selectedDays.map((d) => DAY_OF_WEEK[d - 1]),
       aircraftModel,
+      basePrice,
       cabins,
       fares,
     };
@@ -182,16 +218,21 @@ export default function FlightCreateForm() {
     }
   };
 
-  if (airportsFailed || (airlinesRes && "error" in airlinesRes)) {
+  if (
+    airportsFailed ||
+    (airlinesRes && "error" in airlinesRes) ||
+    (cabinsRes && "error" in cabinsRes)
+  ) {
     return (
       <AdminPage>
         <Notice>
-          Không tải được danh sách sân bay hoặc hãng bay. Hãy tải lại trang.
+          Không tải được danh mục sân bay, hãng bay hoặc hạng ghế. Hãy tải lại
+          trang.
         </Notice>
       </AdminPage>
     );
   }
-  if (!airports || !airlinesRes) {
+  if (!airports || !airlinesRes || !cabinsRes) {
     return (
       <AdminPage>
         <FormSkeleton rows={4} />
@@ -214,7 +255,7 @@ export default function FlightCreateForm() {
         <h1 className="text-heading-lg font-bold">Tạo chuyến bay mới.</h1>
         <p className="text-caption text-muted mt-4">
           Tạo một chuyến lẻ hoặc phát hành lịch bay định kỳ hàng loạt (FR-90,
-          BR-85).
+          BR-85, spec §3.11).
         </p>
       </div>
 
@@ -257,7 +298,10 @@ export default function FlightCreateForm() {
               label="Hãng hàng không"
               name="airlineCode"
               value={selectedAirline}
-              onChange={(e) => setSelectedAirline(e.target.value)}
+              onChange={(e) => {
+                setSelectedAirline(e.target.value);
+                setManualFares({});
+              }}
             >
               {airlinesRes.data.map((al) => (
                 <option key={al.code} value={al.code}>
@@ -394,79 +438,141 @@ export default function FlightCreateForm() {
             )}
           </div>
 
-          {/* Cấu hình kho ghế theo hạng */}
+          {/* Cấu hình kho ghế theo hạng động */}
           <div className="border-t border-line pt-16 grid gap-16">
             <div>
               <span className="text-caption font-bold">
                 Số ghế từng hạng (BR-81)
               </span>
               <p className="text-caption text-muted">
-                Nhập số ghế cho các hạng máy bay phục vụ (0 nếu không có).
+                Nhập số ghế cho các hạng ghế đang hoạt động (0 nếu chuyến không
+                mở bán hạng đó).
               </p>
             </div>
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-16">
-              <Field
-                label="Phổ thông"
-                name="cabin_ECONOMY"
-                type="number"
-                min={0}
-                defaultValue={180}
-              />
-              <Field
-                label="Phổ thông ĐB"
-                name="cabin_PREMIUM_ECONOMY"
-                type="number"
-                min={0}
-                defaultValue={0}
-              />
-              <Field
-                label="Thương gia"
-                name="cabin_BUSINESS"
-                type="number"
-                min={0}
-                defaultValue={16}
-              />
-              <Field
-                label="Hạng nhất"
-                name="cabin_FIRST"
-                type="number"
-                min={0}
-                defaultValue={0}
-              />
+              {activeCabins.map((c) => (
+                <Field
+                  key={c.code}
+                  label={`${c.name} (×${Number(c.priceMultiplier).toFixed(2)})`}
+                  name={`cabin_${c.code}`}
+                  type="number"
+                  min={0}
+                  max={999}
+                  defaultValue={
+                    c.code === "ECONOMY"
+                      ? 180
+                      : c.code === "BUSINESS"
+                        ? 16
+                        : 0
+                  }
+                />
+              ))}
             </div>
           </div>
 
-          {/* Cấu hình giá bán cho các gói giá của hãng */}
+          {/* Giá cơ sở & tự động tính giá theo hệ số */}
           <div className="border-t border-line pt-16 grid gap-16">
-            <div>
-              <span className="text-caption font-bold">
-                Giá vé cơ sở từng gói giá ({selectedAirline})
-              </span>
-              <p className="text-caption text-muted">
-                Giá vé người lớn một chiều (chưa gồm hành lý mua thêm).
-              </p>
+            <div className="flex flex-wrap items-end justify-between gap-16">
+              <div className="min-w-240 flex-1 max-w-320">
+                <Field
+                  label="Giá cơ sở (₫)"
+                  name="basePrice"
+                  type="number"
+                  min={1000}
+                  step={10000}
+                  required
+                  value={basePrice}
+                  onChange={(e) => setBasePrice(Number(e.target.value || 0))}
+                  placeholder="1500000"
+                />
+              </div>
+              {overrideCount > 0 && (
+                <button
+                  type="button"
+                  onClick={resetAllOverrides}
+                  className={pillLine}
+                >
+                  Áp lại giá theo hệ số ({overrideCount})
+                </button>
+              )}
             </div>
+            <p className="text-caption text-muted">
+              Giá gợi ý = Giá cơ sở × Hệ số hạng ghế × Hệ số gói giá (làm tròn
+              đến 1.000 đ). Bạn có thể sửa tay từng gói giá bên dưới nếu cần.
+            </p>
+
             {loadingFares ? (
               <FormSkeleton rows={2} />
             ) : fareFamilies.length === 0 ? (
               <p className="text-muted">
-                Hãng {selectedAirline} chưa có gói giá đang hoạt động. Vui lòng
-                vào trang Hãng bay để tạo gói giá trước.
+                Hãng {selectedAirline} chưa có gói giá đang hoạt động cho các
+                hạng ghế hiện hành. Vui lòng vào màn hình{" "}
+                <Link href="/admin/fare-families" className={textLink}>
+                  Gói giá
+                </Link>{" "}
+                để tạo trước.
               </p>
             ) : (
-              <div className="grid gap-11 sm:grid-cols-2">
-                {fareFamilies.map((ff) => (
-                  <Field
-                    key={ff.id}
-                    label={`${ff.name} (${cabinLabel(ff.cabinClass)})`}
-                    name={`fare_${ff.id}`}
-                    type="number"
-                    min={0}
-                    step={10000}
-                    defaultValue={1500000}
-                    placeholder="1500000"
-                  />
-                ))}
+              <div className="grid gap-12 sm:grid-cols-2">
+                {fareFamilies.map((ff) => {
+                  const cabin = cabinByCode.get(ff.cabinClass);
+                  const cabinMult = Number(cabin?.priceMultiplier ?? 1);
+                  const fareMult = Number(ff.priceMultiplier ?? 1);
+                  const auto = calcSuggested(ff);
+                  const currentVal = manualFares[ff.id] ?? auto;
+                  const isOverridden =
+                    manualFares[ff.id] !== undefined &&
+                    manualFares[ff.id] !== auto;
+                  return (
+                    <div
+                      key={ff.id}
+                      className="grid gap-8 rounded-inner border border-line bg-surface p-12"
+                    >
+                      <div className="flex flex-wrap items-center justify-between gap-6">
+                        <span className="text-caption font-bold text-ink">
+                          {ff.name} ({ff.cabinClassName})
+                        </span>
+                        {isOverridden && (
+                          <span className="rounded-badge bg-warn-soft px-8 py-2 text-badge font-bold text-warn">
+                            Tùy chỉnh
+                          </span>
+                        )}
+                      </div>
+                      <p className="text-badge text-muted tabular-nums">
+                        × {cabinMult.toFixed(2)} × {fareMult.toFixed(2)} ={" "}
+                        {vnd(auto)}
+                      </p>
+                      <div className="flex items-end gap-8">
+                        <div className="flex-1">
+                          <Field
+                            label={`Giá vé ${ff.name} (₫)`}
+                            name={`fare_${ff.id}`}
+                            type="number"
+                            min={1000}
+                            step={1000}
+                            required
+                            value={currentVal}
+                            onChange={(e) =>
+                              handleFarePriceChange(
+                                ff,
+                                Number(e.target.value || 0),
+                              )
+                            }
+                          />
+                        </div>
+                        {isOverridden && (
+                          <button
+                            type="button"
+                            onClick={() => handleFarePriceChange(ff, auto)}
+                            className={`${textLink} pb-10 text-badge whitespace-nowrap`}
+                          >
+                            Áp lại
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })}
               </div>
             )}
           </div>

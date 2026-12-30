@@ -148,7 +148,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/admin/baggage-options/{id}": {
+    "/api/admin/cabin-classes/{code}": {
         parameters: {
             query?: never;
             header?: never;
@@ -164,7 +164,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/admin/airports/{code}": {
+    "/api/admin/baggage-options/{id}": {
         parameters: {
             query?: never;
             header?: never;
@@ -180,7 +180,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/admin/airlines/{code}": {
+    "/api/admin/airports/{code}": {
         parameters: {
             query?: never;
             header?: never;
@@ -191,6 +191,22 @@ export interface paths {
         put: operations["update_8"];
         post?: never;
         delete: operations["delete_6"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/airlines/{code}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put: operations["update_9"];
+        post?: never;
+        delete: operations["delete_7"];
         options?: never;
         head?: never;
         patch?: never;
@@ -564,7 +580,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/admin/airports": {
+    "/api/admin/cabin-classes": {
         parameters: {
             query?: never;
             header?: never;
@@ -580,7 +596,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/admin/airlines": {
+    "/api/admin/airports": {
         parameters: {
             query?: never;
             header?: never;
@@ -596,7 +612,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/admin/airlines/{code}/fare-families": {
+    "/api/admin/airlines": {
         parameters: {
             query?: never;
             header?: never;
@@ -612,7 +628,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/admin/airlines/{code}/baggage-options": {
+    "/api/admin/airlines/{code}/fare-families": {
         parameters: {
             query?: never;
             header?: never;
@@ -622,6 +638,22 @@ export interface paths {
         get: operations["list_4"];
         put?: never;
         post: operations["create_7"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/airlines/{code}/baggage-options": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["list_5"];
+        put?: never;
+        post: operations["create_8"];
         delete?: never;
         options?: never;
         head?: never;
@@ -683,7 +715,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get: operations["list_5"];
+        get: operations["list_6"];
         put?: never;
         post?: never;
         delete?: never;
@@ -796,6 +828,22 @@ export interface paths {
             cookie?: never;
         };
         get: operations["searchFlights"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/cabin-classes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["cabinClasses"];
         put?: never;
         post?: never;
         delete?: never;
@@ -939,7 +987,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get: operations["list_6"];
+        get: operations["list_7"];
         put?: never;
         post?: never;
         delete?: never;
@@ -988,6 +1036,22 @@ export interface paths {
             cookie?: never;
         };
         get: operations["cashFlow"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/fare-families": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["listAll"];
         put?: never;
         post?: never;
         delete?: never;
@@ -1104,8 +1168,7 @@ export interface components {
             granted: boolean;
         };
         CabinSeats: {
-            /** @enum {string} */
-            cabinClass: "ECONOMY" | "PREMIUM_ECONOMY" | "BUSINESS" | "FIRST";
+            cabinClass: string;
             /** Format: int32 */
             totalSeats: number;
         };
@@ -1127,12 +1190,14 @@ export interface components {
              */
             arrivalTime: string;
             aircraftModel: string;
+            /** Format: int64 */
+            basePrice?: number;
             cabins: components["schemas"]["CabinSeats"][];
             fares: components["schemas"]["FarePrice"][];
         };
         CabinView: {
-            /** @enum {string} */
-            cabinClass: "ECONOMY" | "PREMIUM_ECONOMY" | "BUSINESS" | "FIRST";
+            cabinClass: string;
+            cabinClassName: string;
             /** Format: int32 */
             totalSeats: number;
             /** Format: int32 */
@@ -1142,8 +1207,8 @@ export interface components {
             /** Format: int64 */
             fareFamilyId: number;
             fareFamilyName: string;
-            /** @enum {string} */
-            cabinClass: "ECONOMY" | "PREMIUM_ECONOMY" | "BUSINESS" | "FIRST";
+            cabinClass: string;
+            cabinClassName: string;
             /** Format: int64 */
             price: number;
         };
@@ -1167,13 +1232,14 @@ export interface components {
             arrivalTime: string;
             arrivalTimezone: string;
             aircraftModel: string;
+            /** Format: int64 */
+            basePrice: number;
             /** @enum {string} */
             status: "SCHEDULED" | "CANCELLED";
             cabins: components["schemas"]["CabinView"][];
         };
         FareFamilyFields: {
-            /** @enum {string} */
-            cabinClass: "ECONOMY" | "PREMIUM_ECONOMY" | "BUSINESS" | "FIRST";
+            cabinClass: string;
             name: string;
             /** Format: int32 */
             carryOnKg: number;
@@ -1185,14 +1251,16 @@ export interface components {
             changeable: boolean;
             /** Format: int64 */
             changeFee: number;
+            priceMultiplier?: number;
+            benefits?: string;
             active: boolean;
         };
         FareFamilyResponse: {
             /** Format: int64 */
             id: number;
             airlineCode: string;
-            /** @enum {string} */
-            cabinClass: "ECONOMY" | "PREMIUM_ECONOMY" | "BUSINESS" | "FIRST";
+            cabinClass: string;
+            cabinClassName: string;
             name: string;
             /** Format: int32 */
             carryOnKg: number;
@@ -1204,6 +1272,25 @@ export interface components {
             changeable: boolean;
             /** Format: int64 */
             changeFee: number;
+            priceMultiplier: number;
+            benefits: string;
+            active: boolean;
+        };
+        UpdateCabinClassRequest: {
+            name: string;
+            description?: string;
+            priceMultiplier: number;
+            /** Format: int32 */
+            displayOrder: number;
+            active: boolean;
+        };
+        CabinClassResponse: {
+            code: string;
+            name: string;
+            description: string;
+            priceMultiplier: number;
+            /** Format: int32 */
+            displayOrder: number;
             active: boolean;
         };
         BaggageOptionRequest: {
@@ -1472,6 +1559,8 @@ export interface components {
             toDate: string;
             daysOfWeek: ("MONDAY" | "TUESDAY" | "WEDNESDAY" | "THURSDAY" | "FRIDAY" | "SATURDAY" | "SUNDAY")[];
             aircraftModel: string;
+            /** Format: int64 */
+            basePrice?: number;
             cabins: components["schemas"]["CabinSeats"][];
             fares: components["schemas"]["FarePrice"][];
         };
@@ -1481,6 +1570,15 @@ export interface components {
             /** Format: int32 */
             skipped: number;
             flightIds: number[];
+        };
+        CreateCabinClassRequest: {
+            code: string;
+            name: string;
+            description?: string;
+            priceMultiplier: number;
+            /** Format: int32 */
+            displayOrder: number;
+            active: boolean;
         };
         CreateAirportRequest: {
             code: string;
@@ -1549,8 +1647,8 @@ export interface components {
             firstName: string;
             type: string;
             ticketNumber: string;
-            /** @enum {string} */
-            cabinClass: "ECONOMY" | "PREMIUM_ECONOMY" | "BUSINESS" | "FIRST";
+            cabinClass: string;
+            cabinClassName: string;
             contactPhone: string;
             contactEmail: string;
         };
@@ -1626,8 +1724,9 @@ export interface components {
             status: string;
             airlineCode: string;
             fareFamilyName: string;
-            /** @enum {string} */
-            cabinClass: "ECONOMY" | "PREMIUM_ECONOMY" | "BUSINESS" | "FIRST";
+            cabinClass: string;
+            cabinClassName: string;
+            benefits: string;
             /** Format: int32 */
             carryOnKg: number;
             /** Format: int32 */
@@ -1757,8 +1856,9 @@ export interface components {
             /** Format: int64 */
             fareFamilyId: number;
             name: string;
-            /** @enum {string} */
-            cabinClass: "ECONOMY" | "PREMIUM_ECONOMY" | "BUSINESS" | "FIRST";
+            cabinClass: string;
+            cabinClassName: string;
+            benefits: string;
             /** Format: int32 */
             carryOnKg: number;
             /** Format: int32 */
@@ -2311,6 +2411,52 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
+                code: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateCabinClassRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["CabinClassResponse"];
+                };
+            };
+        };
+    };
+    delete_4: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                code: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    update_7: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
                 id: number;
             };
             cookie?: never;
@@ -2332,58 +2478,12 @@ export interface operations {
             };
         };
     };
-    delete_4: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                id: number;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description No Content */
-            204: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-        };
-    };
-    update_7: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                code: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["UpdateAirportRequest"];
-            };
-        };
-        responses: {
-            /** @description OK */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "*/*": components["schemas"]["AirportResponse"];
-                };
-            };
-        };
-    };
     delete_5: {
         parameters: {
             query?: never;
             header?: never;
             path: {
-                code: string;
+                id: number;
             };
             cookie?: never;
         };
@@ -2409,6 +2509,52 @@ export interface operations {
         };
         requestBody: {
             content: {
+                "application/json": components["schemas"]["UpdateAirportRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["AirportResponse"];
+                };
+            };
+        };
+    };
+    delete_6: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                code: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    update_9: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                code: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
                 "application/json": components["schemas"]["UpdateAirlineRequest"];
             };
         };
@@ -2424,7 +2570,7 @@ export interface operations {
             };
         };
     };
-    delete_6: {
+    delete_7: {
         parameters: {
             query?: never;
             header?: never;
@@ -3090,12 +3236,56 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "*/*": components["schemas"]["AirportResponse"][];
+                    "*/*": components["schemas"]["CabinClassResponse"][];
                 };
             };
         };
     };
     create_4: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateCabinClassRequest"];
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["CabinClassResponse"];
+                };
+            };
+        };
+    };
+    list_2: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["AirportResponse"][];
+                };
+            };
+        };
+    };
+    create_5: {
         parameters: {
             query?: never;
             header?: never;
@@ -3119,7 +3309,7 @@ export interface operations {
             };
         };
     };
-    list_2: {
+    list_3: {
         parameters: {
             query?: never;
             header?: never;
@@ -3139,7 +3329,7 @@ export interface operations {
             };
         };
     };
-    create_5: {
+    create_6: {
         parameters: {
             query?: never;
             header?: never;
@@ -3163,7 +3353,7 @@ export interface operations {
             };
         };
     };
-    list_3: {
+    list_4: {
         parameters: {
             query?: never;
             header?: never;
@@ -3185,7 +3375,7 @@ export interface operations {
             };
         };
     };
-    create_6: {
+    create_7: {
         parameters: {
             query?: never;
             header?: never;
@@ -3211,7 +3401,7 @@ export interface operations {
             };
         };
     };
-    list_4: {
+    list_5: {
         parameters: {
             query?: never;
             header?: never;
@@ -3233,7 +3423,7 @@ export interface operations {
             };
         };
     };
-    create_7: {
+    create_8: {
         parameters: {
             query?: never;
             header?: never;
@@ -3331,7 +3521,7 @@ export interface operations {
             };
         };
     };
-    list_5: {
+    list_6: {
         parameters: {
             query: {
                 from?: string;
@@ -3505,7 +3695,7 @@ export interface operations {
                 adults: number;
                 children?: number;
                 infants?: number;
-                cabin: "ECONOMY" | "PREMIUM_ECONOMY" | "BUSINESS" | "FIRST";
+                cabin: string;
             };
             header?: never;
             path?: never;
@@ -3520,6 +3710,26 @@ export interface operations {
                 };
                 content: {
                     "*/*": components["schemas"]["SearchResult"];
+                };
+            };
+        };
+    };
+    cabinClasses: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["CabinClassResponse"][];
                 };
             };
         };
@@ -3698,7 +3908,7 @@ export interface operations {
             };
         };
     };
-    list_6: {
+    list_7: {
         parameters: {
             query?: never;
             header?: never;
@@ -3786,6 +3996,31 @@ export interface operations {
                 };
                 content: {
                     "*/*": components["schemas"]["CashFlowReport"];
+                };
+            };
+        };
+    };
+    listAll: {
+        parameters: {
+            query?: {
+                airline?: string;
+                cabinClass?: string;
+                active?: boolean;
+                q?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["FareFamilyResponse"][];
                 };
             };
         };

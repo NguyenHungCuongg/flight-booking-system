@@ -177,7 +177,14 @@ export default function ItineraryCard({
               >
                 <div>
                   <div className="flex items-center justify-between gap-8 pb-8 border-b border-line">
-                    <span className="text-body font-black text-ink">{f.name}</span>
+                    <div className="grid gap-2">
+                      <span className="text-body font-black text-ink">{f.name}</span>
+                      {f.cabinClassName && (
+                        <span className="text-badge font-medium text-muted">
+                          {f.cabinClassName}
+                        </span>
+                      )}
+                    </div>
                     {f.seatsLeft <= 5 && (
                       <span className="rounded-badge bg-danger-soft px-8 py-2 text-badge font-bold text-danger">
                         Còn {f.seatsLeft} ghế
@@ -192,6 +199,12 @@ export default function ItineraryCard({
                         <span>{r}</span>
                       </li>
                     ))}
+                    {f.benefits && (
+                      <li className="flex items-start gap-8 text-ink">
+                        <Icon name="check" className="mt-2 size-14 shrink-0 text-accent" />
+                        <span>{f.benefits}</span>
+                      </li>
+                    )}
                   </ul>
                 </div>
 

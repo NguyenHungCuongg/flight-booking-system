@@ -23,7 +23,7 @@ export const CABINS = [
   { id: "FIRST", label: "Hạng nhất" },
 ] as const;
 
-export type CabinId = (typeof CABINS)[number]["id"];
+export type CabinId = string;
 
 export const ROUTES: { from: string; to: string }[] = [
   { from: "HAN", to: "SGN" },

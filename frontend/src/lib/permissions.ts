@@ -61,6 +61,8 @@ export const NAV_GROUPS: readonly NavGroup[] = [
       { href: "/admin/flights", label: "Quản lý chuyến bay", permission: "FLIGHT_MANAGE" },
       { href: "/admin/airports", label: "Sân bay", permission: "AIRPORT_MANAGE" },
       { href: "/admin/airlines", label: "Hãng bay", permission: "AIRLINE_MANAGE" },
+      { href: "/admin/cabin-classes", label: "Hạng ghế", permission: "CABIN_CLASS_MANAGE" },
+      { href: "/admin/fare-families", label: "Gói giá", permission: "FARE_FAMILY_MANAGE" },
     ],
   },
   {

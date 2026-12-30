@@ -64,7 +64,7 @@ export default function ManifestView() {
                       res.data.passengers.map((p) => [
                         `${p.lastName} ${p.firstName}`,
                         PASSENGER_LABEL[p.type as keyof typeof PASSENGER_LABEL] ?? p.type,
-                        cabinLabel(p.cabinClass),
+                        p.cabinClassName || cabinLabel(p.cabinClass),
                         p.ticketNumber ?? "",
                         p.bookingCode,
                         p.contactPhone,
@@ -103,7 +103,7 @@ export default function ManifestView() {
                           p.type as keyof typeof PASSENGER_LABEL
                         ] ?? p.type}
                       </td>
-                      <td className={td}>{cabinLabel(p.cabinClass)}</td>
+                      <td className={td}>{p.cabinClassName || cabinLabel(p.cabinClass)}</td>
                       <td className={td}>{p.ticketNumber}</td>
                       <td className={td}>
                         <Link

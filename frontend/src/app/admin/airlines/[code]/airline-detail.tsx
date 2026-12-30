@@ -13,13 +13,7 @@ import { useApi } from "@/lib/use-api";
 
 type FareFamily = Schemas["FareFamilyResponse"];
 type BaggageOption = Schemas["BaggageOptionResponse"];
-
-const CABIN_OPTIONS = [
-  { value: "ECONOMY", label: "Phổ thông" },
-  { value: "PREMIUM_ECONOMY", label: "Phổ thông đặc biệt" },
-  { value: "BUSINESS", label: "Thương gia" },
-  { value: "FIRST", label: "Hạng nhất" },
-];
+type CabinClass = Schemas["CabinClassResponse"];
 
 export default function AirlineDetail() {
   const code = useParams<{ code: string }>().code.toUpperCase();
@@ -29,6 +23,9 @@ export default function AirlineDetail() {
 
   const faresRes = useApi<FareFamily[]>(`/admin/airlines/${code}/fare-families`, faresVersion);
   const baggageRes = useApi<BaggageOption[]>(`/admin/airlines/${code}/baggage-options`, baggageVersion);
+  const cabinsRes = useApi<CabinClass[]>("/admin/cabin-classes");
+  const activeCabins =
+    cabinsRes && "data" in cabinsRes ? cabinsRes.data.filter((c) => c.active) : [];
 
   const [fareModal, setFareModal] = useState<{ mode: "create" | "edit"; item?: FareFamily } | null>(null);
   const [fareRefundable, setFareRefundable] = useState(true);
@@ -61,6 +58,8 @@ export default function AirlineDetail() {
       refundFee: refundable ? Number(fd.get("refundFee") || 0) : 0,
       changeable,
       changeFee: changeable ? Number(fd.get("changeFee") || 0) : 0,
+      priceMultiplier: Number(fd.get("priceMultiplier") || 1),
+      benefits: (fd.get("benefits") as string)?.trim() || undefined,
       active: fd.get("active") === "on",
     } satisfies Schemas["FareFamilyFields"];
 
@@ -146,9 +145,12 @@ export default function AirlineDetail() {
 
   return (
     <AdminPage>
-      <div className="flex items-center gap-16">
+      <div className="flex flex-wrap items-center justify-between gap-16">
         <Link href="/admin/airlines" className={`${textLink} text-caption text-muted hover:text-ink`}>
           ← Danh sách hãng bay
+        </Link>
+        <Link href={`/admin/fare-families?airline=${code}`} className={`${textLink} text-caption`}>
+          Mở màn hình Gói giá toàn hệ thống →
         </Link>
       </div>
 
@@ -204,10 +206,12 @@ export default function AirlineDetail() {
                   <tr>
                     <th className={th}>Tên gói giá</th>
                     <th className={th}>Hạng ghế</th>
+                    <th className={th}>Hệ số</th>
                     <th className={th}>Xách tay</th>
                     <th className={th}>Ký gửi</th>
                     <th className={th}>Hoàn vé</th>
                     <th className={th}>Đổi chuyến</th>
+                    <th className={th}>Quyền lợi</th>
                     <th className={th}>Trạng thái</th>
                     <th className={th}>Thao tác</th>
                   </tr>
@@ -216,7 +220,8 @@ export default function AirlineDetail() {
                   {faresRes.data.map((f) => (
                     <tr key={f.id}>
                       <td className={`${td} font-bold`}>{f.name}</td>
-                      <td className={td}>{cabinLabel(f.cabinClass)}</td>
+                      <td className={td}>{f.cabinClassName || cabinLabel(f.cabinClass)}</td>
+                      <td className={`${td} font-bold tabular-nums`}>×{Number(f.priceMultiplier).toFixed(2)}</td>
                       <td className={td}>{f.carryOnKg} kg</td>
                       <td className={td}>{f.checkedBaggageKg} kg</td>
                       <td className={td}>
@@ -225,6 +230,7 @@ export default function AirlineDetail() {
                       <td className={td}>
                         {f.changeable ? `Có (${vnd(f.changeFee)})` : "Không"}
                       </td>
+                      <td className={`${td} max-w-200 text-caption text-muted`}>{f.benefits || "—"}</td>
                       <td className={td}>
                         {f.active ? (
                           <span className="font-bold text-ink">Bán</span>
@@ -331,29 +337,50 @@ export default function AirlineDetail() {
         isOpen={fareModal !== null}
         onClose={() => setFareModal(null)}
       >
-        <form onSubmit={handleSaveFare} className="grid gap-16">
+        <form onSubmit={handleSaveFare} className="grid gap-16 max-h-[75vh] overflow-y-auto pr-6">
           {actionError && <Notice>{actionError}</Notice>}
-          <Field
-            label="Tên gói giá"
-            name="name"
-            required
-            defaultValue={fareModal?.item?.name ?? ""}
-            placeholder="Economy Classic"
-          />
+          <div className="grid grid-cols-2 gap-16">
+            <Field
+              label="Tên gói giá"
+              name="name"
+              required
+              defaultValue={fareModal?.item?.name ?? ""}
+              placeholder="Economy Classic"
+            />
+            <Field
+              label="Hệ số gói giá (0.01–10.00)"
+              name="priceMultiplier"
+              type="number"
+              min={0.01}
+              max={10}
+              step={0.05}
+              required
+              defaultValue={fareModal?.item?.priceMultiplier ?? 1.0}
+            />
+          </div>
           {fareModal?.mode === "create" ? (
-            <SelectField label="Hạng ghế" name="cabinClass" defaultValue="ECONOMY">
-              {CABIN_OPTIONS.map((c) => (
-                <option key={c.value} value={c.value}>
-                  {c.label}
+            <SelectField label="Hạng ghế" name="cabinClass" defaultValue={activeCabins[0]?.code ?? "ECONOMY"}>
+              {activeCabins.map((c) => (
+                <option key={c.code} value={c.code}>
+                  {c.name} (×{Number(c.priceMultiplier).toFixed(2)})
                 </option>
               ))}
             </SelectField>
           ) : (
             <div className="grid gap-4">
               <span className="text-caption font-bold">Hạng ghế (không thể đổi)</span>
-              <p className="text-caption text-muted">{cabinLabel(fareModal?.item?.cabinClass ?? "")}</p>
+              <p className="text-caption text-muted">
+                {fareModal?.item?.cabinClassName || cabinLabel(fareModal?.item?.cabinClass ?? "")}
+              </p>
             </div>
           )}
+          <Field
+            label="Quyền lợi đi kèm"
+            name="benefits"
+            maxLength={500}
+            defaultValue={fareModal?.item?.benefits ?? ""}
+            placeholder="Chọn chỗ tiêu chuẩn miễn phí, ưu tiên làm thủ tục"
+          />
           <div className="grid grid-cols-2 gap-16">
             <Field
               label="Hành lý xách tay (kg)"

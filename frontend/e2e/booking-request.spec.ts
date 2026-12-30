@@ -33,6 +33,8 @@ const fare = {
   fareFamilyId: 7,
   name: "Economy Lite",
   cabinClass: "ECONOMY" as const,
+  cabinClassName: "Phổ thông",
+  benefits: "",
   carryOnKg: 10,
   checkedBaggageKg: 0,
   refundable: false,

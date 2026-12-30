@@ -10,7 +10,7 @@ import {
 } from "react";
 import { pillLine, pillPrimary } from "@/components/form";
 import { countryName, useAirports, type Airport } from "@/lib/airports";
-import { CABINS } from "./data";
+import { cabinDisplayName, useCabinClasses } from "@/lib/cabin-classes";
 import { Icon, Jet } from "./icons";
 import {
   addDays,
@@ -87,6 +87,7 @@ export default function SearchDock() {
   const [pending, startNav] = useTransition();
   const { form, today: todayIso, update, flash, settings } = useSearch();
   const { airports, failed } = useAirports();
+  const { cabins } = useCabinClasses();
   const [s, setS] = useState<Local>({
     panel: null,
     popUp: false,
@@ -129,7 +130,7 @@ export default function SearchDock() {
       ? "Đang tải danh sách sân bay..."
       : "Không tìm thấy sân bay phù hợp. Thử gõ tên thành phố hoặc mã 3 chữ cái, ví dụ DAD.";
   const hi = Math.min(s.hi, Math.max(0, list.length - 1));
-  const cabin = CABINS.find((c) => c.id === form.cabin) ?? CABINS[0];
+  const cabinName = cabinDisplayName(form.cabin, cabins);
   const seated = form.adults + form.children;
   // Chưa tải được tham số thì chưa chặn; backend vẫn kiểm tra khi báo giá.
   const maxSeated = settings?.["booking.max_seated_passengers"] ?? Infinity;
@@ -433,7 +434,7 @@ export default function SearchDock() {
           >
             <Icon name="users" className="size-18 shrink-0" />
             <span>
-              {total} khách, {cabin.label}
+              {total} khách, {cabinName}
             </span>
             <Icon
               name="chev"
@@ -497,21 +498,21 @@ export default function SearchDock() {
                   Hạng ghế
                 </legend>
                 <div className="flex flex-wrap gap-8">
-                  {CABINS.map((c) => {
-                    const active = c.id === form.cabin;
+                  {cabins.map((c) => {
+                    const active = c.code === form.cabin;
                     return (
                       <button
-                        key={c.id}
+                        key={c.code}
                         type="button"
                         aria-pressed={active}
-                        onClick={() => update({ cabin: c.id })}
+                        onClick={() => update({ cabin: c.code })}
                         className={`min-h-36 rounded-inner border px-14 py-7 text-caption font-bold transition ${
                           active
                             ? "border-cta bg-cta text-cta-fg"
                             : "border-line-strong bg-surface text-ink hover:border-ink"
                         }`}
                       >
-                        {c.label}
+                        {c.name}
                       </button>
                     );
                   })}

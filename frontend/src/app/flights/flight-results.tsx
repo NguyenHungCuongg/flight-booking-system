@@ -4,10 +4,10 @@ import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useState } from "react";
 import { Notice, pillLine, textLink } from "@/components/form";
-import { CABINS } from "@/components/landing/data";
 import { ddmm, parseIso, weekday } from "@/components/landing/search-context";
 import SiteHeader from "@/components/site-header";
 import { ApiError, apiFetch, type Schemas } from "@/lib/api";
+import { cabinDisplayName, useCabinClasses } from "@/lib/cabin-classes";
 import { formFromParams } from "@/lib/search-query";
 import { saveSelection, type Journey } from "@/lib/selection";
 import {
@@ -111,6 +111,7 @@ function LoadError({ error, retry }: { error: ApiError; retry: () => void }) {
 export default function FlightResults() {
   const router = useRouter();
   const params = useSearchParams();
+  const { cabins } = useCabinClasses();
   const from = params.get("from") ?? "";
   const to = params.get("to") ?? "";
   const date = params.get("date") ?? "";
@@ -160,7 +161,7 @@ export default function FlightResults() {
     infants: Number(infants),
   };
   const passengers = counts.adults + counts.children + counts.infants;
-  const cabinLabel = CABINS.find((c) => c.id === cabin)?.label ?? cabin;
+  const cabinLabel = cabinDisplayName(cabin, cabins);
   const step1Url = (() => {
     const p = new URLSearchParams(params);
     p.delete("out");
