@@ -27,6 +27,7 @@ import {
   clock,
   countdown,
   dmy,
+  documentTypeLabel,
   journeyActions,
   useNow,
 } from "@/lib/booking";
@@ -150,9 +151,10 @@ export function BookingBody({
                 <p className="font-bold">{`${p.lastName} ${p.firstName}`}</p>
                 <p className="text-caption text-muted">
                   {`${PASSENGER_LABEL[p.type]}, ${p.gender === "MALE" ? "nam" : "nữ"}, sinh ngày ${dmy(p.dateOfBirth)}`}
-                  {p.passportNumber &&
-                    p.passportExpiry &&
-                    `, hộ chiếu ${p.passportNumber} (${p.nationality}, hết hạn ${dmy(p.passportExpiry)})`}
+                  {p.idNumber &&
+                    `, ${documentTypeLabel(p.idType)} ${p.idNumber}`}
+                  {(p.nationality || p.passportExpiry) &&
+                    ` (${[p.nationality, p.passportExpiry ? `hết hạn ${dmy(p.passportExpiry)}` : null].filter(Boolean).join(", ")})`}
                 </p>
                 {p.tickets.map((t) => (
                   <p

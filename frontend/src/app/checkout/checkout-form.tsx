@@ -13,7 +13,12 @@ import {
 } from "@/components/form";
 import PriceTable from "@/components/price-table";
 import { ApiError, apiFetch, type Schemas, type User } from "@/lib/api";
-import { DIRECTION_LABEL, PASSENGER_LABEL, dmy } from "@/lib/booking";
+import {
+  DIRECTION_LABEL,
+  PASSENGER_LABEL,
+  dmy,
+  type DocumentType,
+} from "@/lib/booking";
 import { flightsUrl } from "@/lib/search-query";
 import { clearSelection, type Journey, type Selection } from "@/lib/selection";
 import { duration, first, hhmm, last, vnd } from "../flights/itineraries";
@@ -21,6 +26,7 @@ import {
   asciiUpper,
   bagField,
   bookingRequest,
+  normalizeIdNumber,
   passengerTypes,
   type PassengerType,
 } from "./booking-request";
@@ -60,6 +66,9 @@ const toAscii = (e: FocusEvent<HTMLInputElement>) => {
 const toUpper = (e: FocusEvent<HTMLInputElement>) => {
   e.currentTarget.value = e.currentTarget.value.trim().toUpperCase();
 };
+const toIdNumber = (e: FocusEvent<HTMLInputElement>) => {
+  e.currentTarget.value = normalizeIdNumber(e.currentTarget.value);
+};
 
 function quoteRows(q: Quote, voucher: string) {
   const rows: [string, number][] = [];
@@ -97,7 +106,7 @@ function JourneySummary({ journey }: { journey: Journey }) {
   );
 }
 
-/** Một hành khách (FR-21). Tên ô theo đường dẫn trường của errors backend, VD passengers[0].dateOfBirth. */
+/** Một hành khách (FR-21, spec §3.12). Tên ô theo đường dẫn trường của errors backend, VD passengers[0].idNumber. */
 function PassengerFields({
   index,
   label,
@@ -113,7 +122,42 @@ function PassengerFields({
   international: boolean;
   errors: Record<string, string>;
 }) {
+  const defaultIdType: DocumentType = international
+    ? "PASSPORT"
+    : type === "ADULT"
+      ? "CCCD"
+      : "BIRTH_CERT";
+  const [selectedIdType, setSelectedIdType] =
+    useState<DocumentType>(defaultIdType);
+  const idType: DocumentType = international ? "PASSPORT" : selectedIdType;
   const name = (k: string) => `passengers[${index}].${k}`;
+
+  const idFieldMeta =
+    idType === "CCCD"
+      ? {
+          label: "Số CCCD",
+          pattern: "\\s*([0-9]\\s*){12}",
+          maxLength: 20,
+          invalidMessage: "Số CCCD phải gồm đúng 12 chữ số.",
+          hint: "Đúng 12 chữ số trên thẻ CCCD.",
+        }
+      : idType === "BIRTH_CERT"
+        ? {
+            label: "Số giấy khai sinh / Mã định danh",
+            pattern: "\\s*([A-Za-z0-9]\\s*){6,20}",
+            maxLength: 25,
+            invalidMessage:
+              "Số giấy khai sinh gồm 6 đến 20 chữ cái không dấu hoặc chữ số.",
+            hint: "Số giấy khai sinh hoặc mã định danh cá nhân (6–20 ký tự).",
+          }
+        : {
+            label: "Số hộ chiếu",
+            pattern: "\\s*([A-Za-z0-9]\\s*){6,20}",
+            maxLength: 25,
+            invalidMessage: "Số hộ chiếu gồm 6 đến 20 chữ cái hoặc chữ số.",
+            hint: "6 đến 20 chữ cái không dấu hoặc chữ số.",
+          };
+
   return (
     <fieldset className="grid gap-16">
       <legend className="mb-16 font-bold">{label}</legend>
@@ -159,6 +203,46 @@ function PassengerFields({
           hint={AGE_HINT[type]}
           error={errors[name("dateOfBirth")]}
         />
+        <SelectField
+          label="Loại giấy tờ"
+          name={name("idType")}
+          required
+          value={idType}
+          onChange={(e) => setSelectedIdType(e.target.value as DocumentType)}
+          hint={
+            international
+              ? "Hành trình quốc tế bắt buộc dùng hộ chiếu."
+              : undefined
+          }
+          error={errors[name("idType")]}
+        >
+          {international ? (
+            <option value="PASSPORT">Hộ chiếu</option>
+          ) : type === "ADULT" ? (
+            <>
+              <option value="CCCD">CCCD (12 chữ số)</option>
+              <option value="PASSPORT">Hộ chiếu</option>
+            </>
+          ) : (
+            <>
+              <option value="BIRTH_CERT">Giấy khai sinh / Mã định danh</option>
+              <option value="CCCD">CCCD (12 chữ số)</option>
+              <option value="PASSPORT">Hộ chiếu</option>
+            </>
+          )}
+        </SelectField>
+        <Field
+          label={idFieldMeta.label}
+          name={name("idNumber")}
+          required
+          maxLength={idFieldMeta.maxLength}
+          pattern={idFieldMeta.pattern}
+          invalidMessage={idFieldMeta.invalidMessage}
+          hint={idFieldMeta.hint}
+          autoComplete="off"
+          onBlur={toIdNumber}
+          error={errors[name("idNumber")]}
+        />
         {international && (
           <>
             <Field
@@ -172,17 +256,6 @@ function PassengerFields({
               autoComplete="off"
               onBlur={toUpper}
               error={errors[name("nationality")]}
-            />
-            <Field
-              label="Số hộ chiếu"
-              name={name("passportNumber")}
-              required
-              maxLength={20}
-              pattern="[A-Za-z0-9]{6,20}"
-              invalidMessage="Số hộ chiếu gồm 6 đến 20 chữ cái hoặc chữ số."
-              autoComplete="off"
-              onBlur={toUpper}
-              error={errors[name("passportNumber")]}
             />
             <Field
               label="Ngày hết hạn hộ chiếu"
@@ -356,6 +429,7 @@ export default function CheckoutForm({
 
   const unavailable =
     problem !== undefined && UNAVAILABLE.includes(problem.code);
+  const scheduleConflict = problem?.code === "PASSENGER_SCHEDULE_CONFLICT";
   // Lỗi không gắn với ô nào trên form: số khách (BR-11) và hành lý.
   const loose = Object.entries(errors).filter(
     ([f]) => f === "passengers" || f.startsWith("baggage"),
@@ -576,6 +650,15 @@ export default function CheckoutForm({
             {loose.map(([f, m]) => (
               <p key={f}>{m}</p>
             ))}
+            {scheduleConflict && (
+              <p className="mt-8 text-caption">
+                Kiểm tra lại giấy tờ hành khách hoặc{" "}
+                <Link href={flightsUrl(selection)} className={textLink}>
+                  chọn chuyến bay khác
+                </Link>
+                .
+              </p>
+            )}
             {unavailable && (
               <p className="mt-8">
                 <Link

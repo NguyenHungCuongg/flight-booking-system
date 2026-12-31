@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useParams } from "next/navigation";
 import { FormSkeleton, Notice, pillLine, textLink } from "@/components/form";
 import type { Schemas } from "@/lib/api";
-import { PASSENGER_LABEL, clock, dmy } from "@/lib/booking";
+import { PASSENGER_LABEL, clock, dmy, documentTypeLabel } from "@/lib/booking";
 import { downloadCsv, printPage } from "@/lib/export";
 import { FLIGHT_STATUS, cabinLabel } from "@/lib/staff";
 import { useApi } from "@/lib/use-api";
@@ -60,10 +60,12 @@ export default function ManifestView() {
                   onClick={() =>
                     downloadCsv(
                       `hanh-khach-${res.data.flight.flightNumber}`,
-                      ["Họ tên", "Loại khách", "Hạng ghế", "Số vé", "Mã đặt chỗ", "SĐT liên hệ", "Email liên hệ"],
+                      ["Họ tên", "Loại khách", "Loại giấy tờ", "Số giấy tờ", "Hạng ghế", "Số vé", "Mã đặt chỗ", "SĐT liên hệ", "Email liên hệ"],
                       res.data.passengers.map((p) => [
                         `${p.lastName} ${p.firstName}`,
                         PASSENGER_LABEL[p.type as keyof typeof PASSENGER_LABEL] ?? p.type,
+                        documentTypeLabel(p.idType),
+                        p.idNumber,
                         p.cabinClassName || cabinLabel(p.cabinClass),
                         p.ticketNumber ?? "",
                         p.bookingCode,
@@ -86,6 +88,7 @@ export default function ManifestView() {
                   <tr>
                     <th className={th}>Họ tên</th>
                     <th className={th}>Loại khách</th>
+                    <th className={th}>Giấy tờ</th>
                     <th className={th}>Hạng ghế</th>
                     <th className={th}>Số vé</th>
                     <th className={th}>Mã đặt chỗ</th>
@@ -102,6 +105,12 @@ export default function ManifestView() {
                         {PASSENGER_LABEL[
                           p.type as keyof typeof PASSENGER_LABEL
                         ] ?? p.type}
+                      </td>
+                      <td className={td}>
+                        <span className="text-caption text-muted">
+                          {documentTypeLabel(p.idType)}:{" "}
+                        </span>
+                        <span className="font-mono">{p.idNumber}</span>
                       </td>
                       <td className={td}>{p.cabinClassName || cabinLabel(p.cabinClass)}</td>
                       <td className={td}>{p.ticketNumber}</td>

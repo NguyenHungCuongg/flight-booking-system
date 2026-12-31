@@ -49,6 +49,14 @@ export const SETTING_INFO: Record<string, SettingDefinition> = {
     max: 9,
     description: "Số khách chiếm ghế tối đa trong một booking.",
   },
+  "booking.passenger_overlap_buffer_minutes": {
+    name: "Khoảng đệm chống trùng lịch bay",
+    unit: "phút",
+    min: 0,
+    max: 360,
+    description:
+      "Khoảng đệm tối thiểu giữa hai chuyến bay khác chiều hoặc khác đặt chỗ của cùng một hành khách.",
+  },
   "pricing.child_percent": {
     name: "Tỉ lệ giá vé trẻ em",
     unit: "%",

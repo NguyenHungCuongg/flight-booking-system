@@ -23,6 +23,17 @@ export const PASSENGER_LABEL: Record<
   string
 > = { ADULT: "Người lớn", CHILD: "Trẻ em", INFANT: "Em bé" };
 
+export type DocumentType = NonNullable<Schemas["PassengerRequest"]["idType"]>;
+
+export const DOCUMENT_TYPE_LABEL: Record<DocumentType, string> = {
+  CCCD: "CCCD",
+  PASSPORT: "Hộ chiếu",
+  BIRTH_CERT: "Giấy khai sinh",
+};
+
+export const documentTypeLabel = (type: string) =>
+  DOCUMENT_TYPE_LABEL[type as DocumentType] ?? type;
+
 /** APP_FLOW §4.5. */
 export const REFUND_STATUS: Record<string, string> = {
   PENDING: "Chờ duyệt",

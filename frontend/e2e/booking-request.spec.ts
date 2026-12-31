@@ -4,6 +4,7 @@ import {
   bagField,
   bookingRequest,
   isInternational,
+  normalizeIdNumber,
   passengerTypes,
 } from "../src/app/checkout/booking-request";
 import type { Schemas } from "../src/lib/api";
@@ -151,7 +152,13 @@ test("isInternational: có chặng mà hai sân bay khác quốc gia (BR-13)", (
   expect(isInternational(roundTrip, airports)).toBe(true);
 });
 
-test("bookingRequest: chuyến nội địa, có hành lý và voucher (TDD §8.8)", () => {
+test("normalizeIdNumber: bỏ mọi khoảng trắng và viết hoa", () => {
+  expect(normalizeIdNumber(" 0792 0001 2345 ")).toBe("079200012345");
+  expect(normalizeIdNumber(" b123 4567 ")).toBe("B1234567");
+  expect(normalizeIdNumber("   ")).toBe("");
+});
+
+test("bookingRequest: chuyến nội địa, có giấy tờ định danh, hành lý và voucher (TDD §8.8)", () => {
   const family: Selection = { ...domestic, adults: 1, children: 0, infants: 1 };
   const form = new FormData();
   const pax = (i: number, values: Record<string, string>) =>
@@ -163,12 +170,16 @@ test("bookingRequest: chuyến nội địa, có hành lý và voucher (TDD §8.
     firstName: " văn  an ",
     gender: "MALE",
     dateOfBirth: "1990-05-20",
+    idType: "CCCD",
+    idNumber: " 0792 0001 2345 ",
   });
   pax(1, {
     lastName: "nguyễn",
     firstName: "bé na",
     gender: "FEMALE",
     dateOfBirth: "2026-01-15",
+    idType: "BIRTH_CERT",
+    idNumber: " ks2026 0001 ",
   });
   form.set(bagField("OUTBOUND", 0), "12");
   form.set("contact.name", " Trần Minh Khoa ");
@@ -184,6 +195,8 @@ test("bookingRequest: chuyến nội địa, có hành lý và voucher (TDD §8.
         firstName: "VAN AN",
         gender: "MALE",
         dateOfBirth: "1990-05-20",
+        idType: "CCCD",
+        idNumber: "079200012345",
       },
       {
         type: "INFANT",
@@ -191,6 +204,8 @@ test("bookingRequest: chuyến nội địa, có hành lý và voucher (TDD §8.
         firstName: "BE NA",
         gender: "FEMALE",
         dateOfBirth: "2026-01-15",
+        idType: "BIRTH_CERT",
+        idNumber: "KS20260001",
       },
     ],
     baggage: [
@@ -211,8 +226,9 @@ test("bookingRequest: khứ hồi quốc tế, hộ chiếu viết hoa, không v
   form.set("passengers[0].firstName", "thi mai");
   form.set("passengers[0].gender", "FEMALE");
   form.set("passengers[0].dateOfBirth", "1985-02-14");
+  form.set("passengers[0].idType", "PASSPORT");
+  form.set("passengers[0].idNumber", " c123 4567 ");
   form.set("passengers[0].nationality", "vn");
-  form.set("passengers[0].passportNumber", "c1234567");
   form.set("passengers[0].passportExpiry", "2030-01-01");
   form.set(bagField("OUTBOUND", 0), "");
   form.set(bagField("RETURN", 0), "31");
@@ -225,8 +241,9 @@ test("bookingRequest: khứ hồi quốc tế, hộ chiếu viết hoa, không v
     firstName: "THI MAI",
     gender: "FEMALE",
     dateOfBirth: "1985-02-14",
+    idType: "PASSPORT",
+    idNumber: "C1234567",
     nationality: "VN",
-    passportNumber: "C1234567",
     passportExpiry: "2030-01-01",
   });
   expect(body.baggage).toEqual([

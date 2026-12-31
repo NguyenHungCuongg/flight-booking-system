@@ -1424,8 +1424,10 @@ export interface components {
             gender: "MALE" | "FEMALE";
             /** Format: date */
             dateOfBirth: string;
+            /** @enum {string} */
+            idType?: "CCCD" | "PASSPORT" | "BIRTH_CERT";
+            idNumber?: string;
             nationality?: string;
-            passportNumber?: string;
             /** Format: date */
             passportExpiry?: string;
         };
@@ -1646,6 +1648,8 @@ export interface components {
             lastName: string;
             firstName: string;
             type: string;
+            idType: string;
+            idNumber: string;
             ticketNumber: string;
             cabinClass: string;
             cabinClassName: string;
@@ -1751,8 +1755,10 @@ export interface components {
             gender: "MALE" | "FEMALE";
             /** Format: date */
             dateOfBirth: string;
+            /** @enum {string} */
+            idType: "CCCD" | "PASSPORT" | "BIRTH_CERT";
+            idNumber: string;
             nationality: string;
-            passportNumber: string;
             /** Format: date */
             passportExpiry: string;
             tickets: components["schemas"]["TicketView"][];

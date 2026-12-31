@@ -53,7 +53,7 @@ export default function SettingsForm() {
       <div>
         <h1 className="text-heading-lg font-bold">Tham số hệ thống.</h1>
         <p className="text-caption text-muted mt-4">
-          Cấu hình 8 tham số vận hành cốt lõi của toàn hệ thống SkyLine (A-09, FR-111, BR-25).
+          Cấu hình các tham số vận hành cốt lõi của toàn hệ thống SkyLine (A-09, FR-111, BR-25).
         </p>
       </div>
 

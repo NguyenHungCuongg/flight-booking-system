@@ -17,6 +17,10 @@ export const asciiUpper = (s: string) =>
     .trim()
     .replace(/\s+/g, " ");
 
+/** Spec §3.12: bỏ mọi khoảng trắng và viết hoa số giấy tờ định danh. */
+export const normalizeIdNumber = (s: string) =>
+  s.replace(/\s+/g, "").toUpperCase();
+
 /** Thứ tự khách trên form và trong request: người lớn, trẻ em, rồi em bé. `passengerIndex` của hành lý theo thứ tự này. */
 export const passengerTypes = ({
   adults,
@@ -63,15 +67,17 @@ export function bookingRequest(
     ),
     passengers: types.map((type, i) => {
       const field = (k: string) => text(data, `passengers[${i}].${k}`);
+      const idType = field("idType") as PassengerRequest["idType"] | "";
       return {
         type,
         lastName: asciiUpper(field("lastName")),
         firstName: asciiUpper(field("firstName")),
         gender: field("gender") as PassengerRequest["gender"],
         dateOfBirth: field("dateOfBirth"),
-        // Ba ô dưới chỉ có khi hành trình quốc tế (BR-13).
+        idType: idType || undefined,
+        idNumber: normalizeIdNumber(field("idNumber")) || undefined,
+        // Hai ô dưới bắt buộc khi hành trình quốc tế (BR-13).
         nationality: field("nationality").toUpperCase() || undefined,
-        passportNumber: field("passportNumber").toUpperCase() || undefined,
         passportExpiry: field("passportExpiry") || undefined,
       };
     }),
