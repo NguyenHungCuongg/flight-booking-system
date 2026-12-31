@@ -11,6 +11,8 @@ public enum SettingKey {
 	BOOKING_PASSENGER_OVERLAP_BUFFER_MINUTES("booking.passenger_overlap_buffer_minutes", 0, 360),
 	PRICING_CHILD_PERCENT("pricing.child_percent", 0, 100),
 	PRICING_INFANT_PERCENT("pricing.infant_percent", 0, 100),
+	PRICING_SERVICE_FEE_DOMESTIC("pricing.service_fee_domestic", 0, 500_000),
+	PRICING_SERVICE_FEE_INTERNATIONAL("pricing.service_fee_international", 0, 1_000_000),
 	AFTERSALES_MIN_HOURS_BEFORE_DEPARTURE("aftersales.min_hours_before_departure", 0, 168),
 	SEARCH_MIN_CONNECTION_MINUTES("search.min_connection_minutes", 30, 600),
 	SEARCH_MAX_CONNECTION_MINUTES("search.max_connection_minutes", 60, 1440);

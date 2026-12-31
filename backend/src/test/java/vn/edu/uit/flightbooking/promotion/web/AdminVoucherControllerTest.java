@@ -66,6 +66,8 @@ class AdminVoucherControllerTest {
 		body.put("validFrom", FROM);
 		body.put("validTo", TO);
 		body.put("usageLimit", 100);
+		body.put("fundedBy", "AGENCY");
+		body.put("airlineCode", null);
 		body.put("active", true);
 		return body;
 	}
@@ -249,6 +251,34 @@ class AdminVoucherControllerTest {
 		mvc.perform(delete("/api/admin/vouchers/{id}", voucherId).with(csrf(mvc)).session(admin))
 			.andExpect(status().isConflict())
 			.andExpect(jsonPath("$.code").value("RESOURCE_IN_USE"));
+	}
+
+	@Test
+	void airlineFundedVoucherRequiresAirlineCode() throws Exception {
+		jdbc.sql("INSERT INTO airlines (code, name, ticket_prefix) VALUES ('QA', 'Hãng Voucher', '890')").update();
+
+		create(json("code", "QVAIRNULL", "fundedBy", "AIRLINE", "airlineCode", null))
+			.andExpect(status().isBadRequest())
+			.andExpect(jsonPath("$.errors[0].field").value("airlineCode"));
+
+		create(json("code", "QVAIRBAD", "fundedBy", "AIRLINE", "airlineCode", "ZZ"))
+			.andExpect(status().isBadRequest())
+			.andExpect(jsonPath("$.errors[0].field").value("airlineCode"));
+
+		create(json("code", "QVAIRLINE", "fundedBy", "AIRLINE", "airlineCode", "QA"))
+			.andExpect(status().isCreated())
+			.andExpect(jsonPath("$.fundedBy").value("AIRLINE"))
+			.andExpect(jsonPath("$.airlineCode").value("QA"));
+
+		create(json("code", "QVAGALL", "fundedBy", "AGENCY", "airlineCode", null))
+			.andExpect(status().isCreated())
+			.andExpect(jsonPath("$.fundedBy").value("AGENCY"))
+			.andExpect(jsonPath("$.airlineCode").value(nullValue()));
+
+		create(json("code", "QVAGONE", "fundedBy", "AGENCY", "airlineCode", "QA"))
+			.andExpect(status().isCreated())
+			.andExpect(jsonPath("$.fundedBy").value("AGENCY"))
+			.andExpect(jsonPath("$.airlineCode").value("QA"));
 	}
 
 	@Test

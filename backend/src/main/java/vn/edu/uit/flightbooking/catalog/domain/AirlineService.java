@@ -1,5 +1,7 @@
 package vn.edu.uit.flightbooking.catalog.domain;
 
+import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.util.List;
 
 import org.springframework.dao.DataIntegrityViolationException;
@@ -13,6 +15,8 @@ import vn.edu.uit.flightbooking.common.ErrorCode;
 /** Hãng bay (FR-81, BR-90, BR-91). */
 @Service
 public class AirlineService {
+
+	private static final BigDecimal DEFAULT_COMMISSION_RATE = new BigDecimal("5.00");
 
 	private final AirlineRepository airlines;
 
@@ -39,21 +43,22 @@ public class AirlineService {
 	}
 
 	@Transactional
-	public Airline create(String code, String name, String ticketPrefix, boolean active) {
+	public Airline create(String code, String name, String ticketPrefix, BigDecimal commissionRate, boolean active) {
 		// Khoá chính do người dùng nhập: save() với mã đã có sẽ ghi đè bản cũ thay vì báo lỗi, nên phải kiểm tra trước.
 		if (airlines.existsById(code)) {
 			throw BusinessException.invalidField("code", "Mã hãng đã tồn tại");
 		}
 		Airline airline = new Airline();
 		airline.setCode(code);
-		apply(airline, name, ticketPrefix, active);
+		apply(airline, name, ticketPrefix, commissionRate != null ? commissionRate : DEFAULT_COMMISSION_RATE, active);
 		return airlines.save(airline);
 	}
 
 	@Transactional
-	public Airline update(String code, String name, String ticketPrefix, boolean active) {
+	public Airline update(String code, String name, String ticketPrefix, BigDecimal commissionRate, boolean active) {
 		Airline airline = get(code);
-		apply(airline, name, ticketPrefix, active);
+		BigDecimal rate = commissionRate != null ? commissionRate : airline.getCommissionRate();
+		apply(airline, name, ticketPrefix, rate, active);
 		return airline;
 	}
 
@@ -71,7 +76,7 @@ public class AirlineService {
 	}
 
 	/** BR-90: mã số vé là duy nhất giữa các hãng. */
-	private void apply(Airline airline, String name, String ticketPrefix, boolean active) {
+	private void apply(Airline airline, String name, String ticketPrefix, BigDecimal commissionRate, boolean active) {
 		airlines.findByTicketPrefix(ticketPrefix)
 			.filter(other -> !other.getCode().equals(airline.getCode()))
 			.ifPresent(other -> {
@@ -79,6 +84,7 @@ public class AirlineService {
 			});
 		airline.setName(name);
 		airline.setTicketPrefix(ticketPrefix);
+		airline.setCommissionRate(commissionRate.setScale(2, RoundingMode.HALF_UP));
 		airline.setActive(active);
 	}
 

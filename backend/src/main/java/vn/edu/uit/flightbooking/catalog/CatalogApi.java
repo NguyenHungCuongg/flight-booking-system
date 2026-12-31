@@ -69,6 +69,21 @@ public class CatalogApi {
 		return airlines.findById(code).map(Airline::isActive).orElse(false);
 	}
 
+	/** Tên hãng theo mã IATA; rỗng nếu mã không tồn tại. */
+	@Transactional(readOnly = true)
+	public Optional<String> airlineName(String code) {
+		return airlines.findById(code).map(Airline::getName);
+	}
+
+	/** Tỷ lệ hoa hồng (%) của hãng cho đại lý (spec §3.1). */
+	@Transactional(readOnly = true)
+	public BigDecimal airlineCommissionRate(String airlineCode) {
+		return airlines.findById(airlineCode)
+			.map(Airline::getCommissionRate)
+			.orElseThrow(() -> new vn.edu.uit.flightbooking.common.BusinessException(
+					vn.edu.uit.flightbooking.common.ErrorCode.RESOURCE_NOT_FOUND, "Không tìm thấy hãng bay"));
+	}
+
 	@Transactional(readOnly = true)
 	public Optional<CabinClassRef> cabinClass(String code) {
 		return cabinClasses.findById(code)

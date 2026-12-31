@@ -29,12 +29,12 @@ class MigrationTest {
 				"airports", "airlines", "cabin_classes", "fare_families", "baggage_options",
 				"flights", "flight_cabins", "flight_fares", "vouchers",
 				"bookings", "booking_journeys", "booking_segments", "passengers", "tickets", "booking_baggage",
-				"reschedules", "refund_requests", "payments");
+				"financial_entries", "reschedules", "refund_requests", "payments");
 	}
 
 	@Test
 	void seedsSystemSettings() {
-		assertThat(jdbc.sql("SELECT count(*) FROM system_settings").query(Long.class).single()).isEqualTo(9);
+		assertThat(jdbc.sql("SELECT count(*) FROM system_settings").query(Long.class).single()).isEqualTo(11);
 	}
 
 	@Test

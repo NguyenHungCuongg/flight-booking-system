@@ -20,5 +20,7 @@ public record VoucherFields(
 		@Min(value = 1, message = "Mức giảm tối đa phải lớn hơn 0") Long maxDiscount,
 		@NotNull @Min(value = 0, message = "Đơn tối thiểu không được âm") Long minOrderAmount,
 		@NotNull OffsetDateTime validFrom, @NotNull OffsetDateTime validTo,
-		@Min(value = 1, message = "Số lượt phải lớn hơn 0") Integer usageLimit, @NotNull Boolean active) {
+		@Min(value = 1, message = "Số lượt phải lớn hơn 0") Integer usageLimit, @NotNull VoucherFunding fundedBy,
+		@Pattern(regexp = "[A-Z0-9]{2}", message = "Mã hãng gồm 2 ký tự in hoa hoặc số") String airlineCode,
+		@NotNull Boolean active) {
 }

@@ -136,4 +136,39 @@ class AirlineControllerTest {
 			.andExpect(jsonPath("$[?(@.code == 'QA')]").isEmpty());
 	}
 
+	@Test
+	void airlineCommissionRateCrud() throws Exception {
+		mvc.perform(post("/api/admin/airlines").with(csrf(mvc)).session(admin)
+			.contentType(MediaType.APPLICATION_JSON)
+			.content("""
+					{"code": "QB", "name": "Hãng Hoa Hồng", "ticketPrefix": "911", "commissionRate": 6.50, "active": true}
+					"""))
+			.andExpect(status().isCreated())
+			.andExpect(jsonPath("$.commissionRate").value(6.5));
+
+		mvc.perform(put("/api/admin/airlines/QB").with(csrf(mvc)).session(admin)
+			.contentType(MediaType.APPLICATION_JSON)
+			.content("""
+					{"name": "Hãng Hoa Hồng", "ticketPrefix": "911", "commissionRate": 4.25, "active": true}
+					"""))
+			.andExpect(status().isOk())
+			.andExpect(jsonPath("$.commissionRate").value(4.25));
+
+		mvc.perform(post("/api/admin/airlines").with(csrf(mvc)).session(admin)
+			.contentType(MediaType.APPLICATION_JSON)
+			.content("""
+					{"code": "QC", "name": "Âm Hoa Hồng", "ticketPrefix": "912", "commissionRate": -0.01, "active": true}
+					"""))
+			.andExpect(status().isBadRequest())
+			.andExpect(jsonPath("$.errors[0].field").value("commissionRate"));
+
+		mvc.perform(post("/api/admin/airlines").with(csrf(mvc)).session(admin)
+			.contentType(MediaType.APPLICATION_JSON)
+			.content("""
+					{"code": "QD", "name": "Vượt Hoa Hồng", "ticketPrefix": "913", "commissionRate": 50.01, "active": true}
+					"""))
+			.andExpect(status().isBadRequest())
+			.andExpect(jsonPath("$.errors[0].field").value("commissionRate"));
+	}
+
 }

@@ -7,6 +7,7 @@ import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import vn.edu.uit.flightbooking.catalog.CatalogApi;
 import vn.edu.uit.flightbooking.common.BusinessException;
 import vn.edu.uit.flightbooking.common.ErrorCode;
 import vn.edu.uit.flightbooking.promotion.infra.VoucherRepository;
@@ -20,8 +21,11 @@ public class VoucherService {
 
 	private final VoucherRepository vouchers;
 
-	VoucherService(VoucherRepository vouchers) {
+	private final CatalogApi catalog;
+
+	VoucherService(VoucherRepository vouchers, CatalogApi catalog) {
 		this.vouchers = vouchers;
+		this.catalog = catalog;
 	}
 
 	/** Màn hình A-07: mọi voucher, mới tạo xếp trước, kèm số lượt đã dùng. */
@@ -73,7 +77,7 @@ public class VoucherService {
 	}
 
 	/** Các ràng buộc CHECK của bảng {@code vouchers} mà Bean Validation không bắt được, báo theo trường. */
-	private static void apply(Voucher voucher, VoucherFields fields) {
+	private void apply(Voucher voucher, VoucherFields fields) {
 		if (fields.discountType() == DiscountType.PERCENT && fields.discountValue() > 100) {
 			throw BusinessException.invalidField("discountValue", "Phần trăm giảm từ 1 đến 100");
 		}
@@ -85,6 +89,14 @@ public class VoucherService {
 		if (!to.isAfter(from)) {
 			throw BusinessException.invalidField("validTo", "Thời điểm kết thúc phải sau thời điểm bắt đầu");
 		}
+		String airlineCode = fields.airlineCode() != null && !fields.airlineCode().isBlank()
+				? fields.airlineCode().strip() : null;
+		if (fields.fundedBy() == VoucherFunding.AIRLINE && airlineCode == null) {
+			throw BusinessException.invalidField("airlineCode", "Voucher do hãng tài trợ phải gắn với một hãng bay");
+		}
+		if (airlineCode != null && catalog.airlineName(airlineCode).isEmpty()) {
+			throw BusinessException.invalidField("airlineCode", "Không tìm thấy hãng bay " + airlineCode);
+		}
 		voucher.setDescription(fields.description());
 		voucher.setDiscountType(fields.discountType());
 		voucher.setDiscountValue(fields.discountValue());
@@ -93,6 +105,8 @@ public class VoucherService {
 		voucher.setValidFrom(from);
 		voucher.setValidTo(to);
 		voucher.setUsageLimit(fields.usageLimit());
+		voucher.setFundedBy(fields.fundedBy());
+		voucher.setAirlineCode(airlineCode);
 		voucher.setActive(fields.active());
 	}
 

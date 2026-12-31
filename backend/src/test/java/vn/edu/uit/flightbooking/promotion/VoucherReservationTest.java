@@ -24,6 +24,7 @@ import vn.edu.uit.flightbooking.common.BusinessException;
 import vn.edu.uit.flightbooking.common.ErrorCode;
 import vn.edu.uit.flightbooking.promotion.domain.DiscountType;
 import vn.edu.uit.flightbooking.promotion.domain.VoucherFields;
+import vn.edu.uit.flightbooking.promotion.domain.VoucherFunding;
 import vn.edu.uit.flightbooking.promotion.domain.VoucherService;
 
 /**
@@ -97,7 +98,8 @@ class VoucherReservationTest {
 	void adminEditWaitsForUncommittedReserveInsteadOfBreakingCheck() throws Exception {
 		long id = TestVouchers.insert(jdbc, "QVLOCK", Map.of("usage_limit", 10, "used_count", 5));
 		VoucherFields lowerLimit = new VoucherFields("QVLOCK", "Voucher thử", DiscountType.PERCENT, 10L, null, 0L,
-				OffsetDateTime.now().minusDays(1), OffsetDateTime.now().plusDays(30), 5, true);
+				OffsetDateTime.now().minusDays(1), OffsetDateTime.now().plusDays(30), 5, VoucherFunding.AGENCY, null,
+				true);
 		CountDownLatch reserved = new CountDownLatch(1);
 		CountDownLatch commit = new CountDownLatch(1);
 		ExecutorService pool = Executors.newFixedThreadPool(2);
@@ -129,12 +131,13 @@ class VoucherReservationTest {
 	void releaseReopensAnExhaustedVoucher() {
 		long id = TestVouchers.insert(jdbc, "QVLAST", Map.of("usage_limit", 1));
 		vouchers.reserve(id);
+		var single = java.util.List.of(new VoucherApi.JourneyCharge("OUTBOUND", "VN", 1_000_000, 0, 0));
 
-		assertThatThrownBy(() -> vouchers.check("QVLAST", 1_000_000)).isInstanceOfSatisfying(BusinessException.class,
+		assertThatThrownBy(() -> vouchers.check("QVLAST", single)).isInstanceOfSatisfying(BusinessException.class,
 				e -> assertThat(isExhausted(e)).isTrue());
 		vouchers.release(id);
 
-		assertThat(vouchers.check("QVLAST", 1_000_000).voucherId()).isEqualTo(id);
+		assertThat(vouchers.check("QVLAST", single).voucherId()).isEqualTo(id);
 	}
 
 	@Test

@@ -1,5 +1,7 @@
 package vn.edu.uit.flightbooking.catalog.domain;
 
+import java.math.BigDecimal;
+
 import jakarta.persistence.Entity;
 import jakarta.persistence.Id;
 import jakarta.persistence.Table;
@@ -21,6 +23,9 @@ public class Airline {
 
 	/** 3 chữ số đầu của số vé điện tử (BR-43). */
 	private String ticketPrefix;
+
+	/** Tỷ lệ hoa hồng (%) hãng trả cho đại lý trên doanh thu vé thực (spec §3.1). */
+	private BigDecimal commissionRate = new BigDecimal("5.00");
 
 	private boolean active = true;
 

@@ -21,6 +21,8 @@ public enum VoucherRejection {
 
 	EXHAUSTED("Mã giảm giá đã hết lượt sử dụng"),
 
+	AIRLINE_NOT_MATCHED("Mã giảm giá không áp dụng cho hãng bay đã chọn"),
+
 	MIN_ORDER_NOT_MET("Đơn hàng chưa đạt giá trị tối thiểu để dùng mã giảm giá này"),
 
 	ALREADY_USED("Bạn đã dùng mã giảm giá này cho một đặt chỗ khác");
@@ -33,6 +35,10 @@ public enum VoucherRejection {
 
 	public BusinessException toException() {
 		return new BusinessException(ErrorCode.VOUCHER_INVALID, message, Map.of("reason", name()));
+	}
+
+	public BusinessException toException(String customMessage) {
+		return new BusinessException(ErrorCode.VOUCHER_INVALID, customMessage, Map.of("reason", name()));
 	}
 
 }

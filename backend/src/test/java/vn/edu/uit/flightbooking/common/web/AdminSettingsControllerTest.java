@@ -47,7 +47,7 @@ class AdminSettingsControllerTest {
 
 		mvc.perform(get("/api/admin/settings").session(admin.session()))
 			.andExpect(status().isOk())
-			.andExpect(jsonPath("$.length()").value(9))
+			.andExpect(jsonPath("$.length()").value(11))
 			.andExpect(jsonPath("$[?(@.key == 'booking.hold_minutes')].value").value(15))
 			.andExpect(jsonPath("$[?(@.key == 'booking.hold_minutes')].min").value(5))
 			.andExpect(jsonPath("$[?(@.key == 'booking.hold_minutes')].max").value(60));

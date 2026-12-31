@@ -58,10 +58,16 @@ class SeedPromotionTest {
 	/** Số liệu của ví dụ TDD §8.8, tiền đề cho Plan 10. */
 	@Test
 	void seededVouchersApplyAsInTddExample() {
-		assertThat(vouchers.check("WELCOME10", 6_048_000).discount()).isEqualTo(200_000);
-		assertThat(vouchers.check("SALE100K", 1_000_000).discount()).isEqualTo(100_000);
-		assertThatThrownBy(() -> vouchers.check("SALE100K", 999_999)).isInstanceOfSatisfying(BusinessException.class,
-				e -> assertThat(e.properties()).containsEntry("reason", "MIN_ORDER_NOT_MET"));
+		assertThat(vouchers
+			.check("WELCOME10", java.util.List.of(new VoucherApi.JourneyCharge("OUTBOUND", "VN", 6_048_000, 0, 0)))
+			.discountTotal()).isEqualTo(200_000);
+		assertThat(vouchers
+			.check("SALE100K", java.util.List.of(new VoucherApi.JourneyCharge("OUTBOUND", "VN", 1_000_000, 0, 0)))
+			.discountTotal()).isEqualTo(100_000);
+		assertThatThrownBy(() -> vouchers.check("SALE100K",
+				java.util.List.of(new VoucherApi.JourneyCharge("OUTBOUND", "VN", 999_999, 0, 0))))
+			.isInstanceOfSatisfying(BusinessException.class,
+					e -> assertThat(e.properties()).containsEntry("reason", "MIN_ORDER_NOT_MET"));
 	}
 
 }

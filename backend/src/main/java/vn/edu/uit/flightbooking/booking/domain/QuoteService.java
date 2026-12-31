@@ -116,12 +116,16 @@ public class QuoteService {
 		long fareTotal = sum(fareTotals);
 		long baggageTotal = sum(baggageTotals);
 
-		Optional<VoucherApi.Applied> voucher = voucher(userId, request.voucherCode(), fareTotal + baggageTotal);
-		long discount = voucher.map(VoucherApi.Applied::discount).orElse(0L);
-		List<Long> shares = Pricing.allocate(discount, subtotals);
+		List<VoucherApi.JourneyCharge> charges = IntStream.range(0, itineraries.size())
+			.mapToObj(i -> new VoucherApi.JourneyCharge(directions.get(i).name(), itineraries.get(i).airlineCode(),
+					fareTotals.get(i), baggageTotals.get(i), 0L))
+			.toList();
+		Optional<VoucherApi.Applied> voucher = voucher(userId, request.voucherCode(), charges);
+		long discount = voucher.map(VoucherApi.Applied::discountTotal).orElse(0L);
+		Map<String, Long> discountByDir = voucher.map(VoucherApi.Applied::discountByDirection).orElse(Map.of());
 		List<JourneyQuote> journeys = IntStream.range(0, itineraries.size())
 			.mapToObj(i -> new JourneyQuote(directions.get(i), itineraries.get(i), fares.get(i), baggage.get(i),
-					fareTotals.get(i), baggageTotals.get(i), shares.get(i)))
+					fareTotals.get(i), baggageTotals.get(i), discountByDir.getOrDefault(directions.get(i).name(), 0L)))
 			.toList();
 		return new Quote(journeys, voucher.map(VoucherApi.Applied::voucherId).orElse(null), fareTotal, baggageTotal,
 				discount, fareTotal + baggageTotal - discount, childPercent, infantPercent);
@@ -197,11 +201,11 @@ public class QuoteService {
 	}
 
 	/** BR-30, BR-31. Mã trống là không dùng voucher. Điều kiện 5 kiểm tra sau điều kiện 1–4 (thứ tự ở TDD §9). */
-	private Optional<VoucherApi.Applied> voucher(long userId, String code, long subtotal) {
+	private Optional<VoucherApi.Applied> voucher(long userId, String code, List<VoucherApi.JourneyCharge> charges) {
 		if (code == null || code.isBlank()) {
 			return Optional.empty();
 		}
-		VoucherApi.Applied applied = vouchers.check(code, subtotal);
+		VoucherApi.Applied applied = vouchers.check(code, charges);
 		boolean used = jdbc.sql(VOUCHER_USED)
 			.param("voucherId", applied.voucherId())
 			.param("userId", userId)

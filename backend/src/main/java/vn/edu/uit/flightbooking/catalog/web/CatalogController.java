@@ -45,9 +45,16 @@ class CatalogController {
 		return airports.suggest(q).stream().map(AirportResponse::of).toList();
 	}
 
+	/** Hãng bay công khai (không lộ tỷ lệ hoa hồng thương mại của đại lý). */
+	record PublicAirlineResponse(String code, String name, String ticketPrefix, boolean active) {
+		static PublicAirlineResponse of(vn.edu.uit.flightbooking.catalog.domain.Airline a) {
+			return new PublicAirlineResponse(a.getCode(), a.getName(), a.getTicketPrefix(), a.isActive());
+		}
+	}
+
 	@GetMapping("/airlines")
-	List<AirlineResponse> airlines() {
-		return airlines.listActive().stream().map(AirlineResponse::of).toList();
+	List<PublicAirlineResponse> airlines() {
+		return airlines.listActive().stream().map(PublicAirlineResponse::of).toList();
 	}
 
 	/** Danh sách hạng ghế đang hoạt động cho form tìm kiếm chuyến bay (spec §3.9). */

@@ -53,13 +53,18 @@ public class Voucher {
 	@Column(updatable = false)
 	private int usedCount;
 
+	@Enumerated(EnumType.STRING)
+	private VoucherFunding fundedBy = VoucherFunding.AGENCY;
+
+	/** Phạm vi hãng áp dụng; {@code null} là toàn sàn (chỉ hợp lệ khi {@code fundedBy == AGENCY}). */
+	private String airlineCode;
+
 	private boolean active = true;
 
 	/**
-	 * BR-30 điều kiện 1–4, theo thứ tự liệt kê ở TDD §9. Điều kiện 5 (mỗi tài khoản một lần) do booking kiểm tra.
-	 * Rỗng nghĩa là dùng được.
+	 * Kiểm tra trạng thái, thời hạn và lượt dùng (trước khi kiểm tra hãng bay và đơn tối thiểu).
 	 */
-	public Optional<VoucherRejection> rejection(long subtotal, Instant now) {
+	public Optional<VoucherRejection> availabilityRejection(Instant now) {
 		if (!active) {
 			return Optional.of(VoucherRejection.INACTIVE);
 		}
@@ -71,6 +76,18 @@ public class Voucher {
 		}
 		if (usageLimit != null && usedCount >= usageLimit) {
 			return Optional.of(VoucherRejection.EXHAUSTED);
+		}
+		return Optional.empty();
+	}
+
+	/**
+	 * BR-30 điều kiện 1–4, theo thứ tự liệt kê ở TDD §9. Điều kiện 5 (mỗi tài khoản một lần) do booking kiểm tra.
+	 * Rỗng nghĩa là dùng được.
+	 */
+	public Optional<VoucherRejection> rejection(long subtotal, Instant now) {
+		Optional<VoucherRejection> availability = availabilityRejection(now);
+		if (availability.isPresent()) {
+			return availability;
 		}
 		if (subtotal < minOrderAmount) {
 			return Optional.of(VoucherRejection.MIN_ORDER_NOT_MET);
