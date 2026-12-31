@@ -151,16 +151,16 @@ class FlightCancelledTest {
 		assertThat(segments(incoming, "RETURN")).containsExactly("ACTIVE:Q1310", "CANCELLED:Q1300");
 		assertThat(TestBookings.available(jdbc, trip.back())).isEqualTo(98);
 		assertThat(TestBookings.available(jdbc, q1310)).isEqualTo(99);
-		// (c) yêu cầu hoàn 100%: tạo mới, hoặc chuyển nguồn yêu cầu đang chờ của khách
+		// (c) yêu cầu hoàn 100% gồm cả phí dịch vụ đại lý (2.160.000 + 50.000): tạo mới, hoặc chuyển nguồn yêu cầu đang chờ
 		assertThat(refunds(changing)).singleElement().satisfies(r -> assertThat(r)
 			.containsEntry("direction", "RETURN").containsEntry("source", "FLIGHT_CANCELLED")
-			.containsEntry("status", "PENDING").containsEntry("base_amount", 2_160_000L)
-			.containsEntry("fee_amount", 0L).containsEntry("refund_amount", 2_160_000L)
+			.containsEntry("status", "PENDING").containsEntry("base_amount", 2_210_000L)
+			.containsEntry("fee_amount", 0L).containsEntry("refund_amount", 2_210_000L)
 			.containsEntry("requested_by", null));
 		assertThat(refunds(refunding)).singleElement().satisfies(r -> assertThat(r)
 			.containsEntry("id", customerRequest).containsEntry("source", "FLIGHT_CANCELLED")
-			.containsEntry("status", "PENDING").containsEntry("base_amount", 2_160_000L)
-			.containsEntry("fee_amount", 0L).containsEntry("refund_amount", 2_160_000L)
+			.containsEntry("status", "PENDING").containsEntry("base_amount", 2_210_000L)
+			.containsEntry("fee_amount", 0L).containsEntry("refund_amount", 2_210_000L)
 			.containsEntry("requested_by", customer.id()));
 		assertThat(refunds(incoming)).isEmpty();
 		assertThat(List.of(bookingStatus(changing), bookingStatus(incoming), bookingStatus(refunding)))
@@ -205,7 +205,7 @@ class FlightCancelledTest {
 		assertThat(changingRefunds).hasSize(2);
 		assertThat(changingRefunds.get(0))
 			.containsEntry("source", "FLIGHT_CANCELLED")
-			.containsEntry("refund_amount", 2_160_000L);
+			.containsEntry("refund_amount", 2_210_000L);
 		assertThat(changingRefunds.get(1))
 			.containsEntry("source", "INVALID_PAYMENT")
 			.containsEntry("refund_amount", 540_000L);
@@ -221,7 +221,7 @@ class FlightCancelledTest {
 		assertThat(refunds(code)).singleElement().satisfies(r -> assertThat(r)
 			.containsEntry("direction", "OUTBOUND")
 			.containsEntry("source", "FLIGHT_CANCELLED")
-			.containsEntry("refund_amount", 3_020_000L));
+			.containsEntry("refund_amount", 3_070_000L));
 
 		assertThat(segments(code, "RETURN")).containsExactly("ACTIVE:Q1300");
 	}

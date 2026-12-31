@@ -44,9 +44,9 @@ class TicketEmail {
 	void send(long bookingId) {
 		IssuedBooking booking = bookings.issued(bookingId);
 		mailer.send(booking.contactEmail(), "Vé điện tử SkyLine – mã đặt chỗ " + booking.code(), "ticket",
-				Map.of("contactName", booking.contactName(), "code", booking.code(), "totalAmount",
-						booking.totalAmount(), "tickets", booking.tickets(), "link",
-						baseUrl + "/bookings/" + booking.code()));
+				Map.of("contactName", booking.contactName(), "code", booking.code(), "serviceFeeTotal",
+						booking.serviceFeeTotal(), "totalAmount", booking.totalAmount(), "tickets", booking.tickets(),
+						"link", baseUrl + "/bookings/" + booking.code()));
 	}
 
 }

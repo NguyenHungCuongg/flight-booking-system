@@ -55,21 +55,25 @@ class FlightCancellations {
 		for (JourneyRef j : bookings.issuedJourneysOn(e.flightId())) {
 			int updated = jdbc.sql("""
 					UPDATE refund_requests
-					SET source = 'FLIGHT_CANCELLED', base_amount = :value, fee_amount = 0, refund_amount = :value
+					SET source = 'FLIGHT_CANCELLED', base_amount = :paid, fee_amount = 0, refund_amount = :paid,
+					    active_fare_total = :activeFare
 					WHERE journey_id = :journeyId AND status = 'PENDING'
 					""")
-				.param("value", j.value())
+				.param("paid", j.currentPaid())
+				.param("activeFare", j.activeFareTotal())
 				.param("journeyId", j.journeyId())
 				.update();
 
 			if (updated == 0) {
 				jdbc.sql("""
-						INSERT INTO refund_requests (booking_id, journey_id, source, status, base_amount, fee_amount, refund_amount)
-						VALUES (:bookingId, :journeyId, 'FLIGHT_CANCELLED', 'PENDING', :value, 0, :value)
+						INSERT INTO refund_requests (booking_id, journey_id, source, status, base_amount, fee_amount,
+						                             refund_amount, active_fare_total)
+						VALUES (:bookingId, :journeyId, 'FLIGHT_CANCELLED', 'PENDING', :paid, 0, :paid, :activeFare)
 						""")
 					.param("bookingId", j.bookingId())
 					.param("journeyId", j.journeyId())
-					.param("value", j.value())
+					.param("paid", j.currentPaid())
+					.param("activeFare", j.activeFareTotal())
 					.update();
 			}
 		}

@@ -86,10 +86,12 @@ class BookingHoldTest {
 			.andExpect(jsonPath("$.journeys[*].direction", contains("OUTBOUND", "RETURN")))
 			.andExpect(jsonPath("$.journeys[*].fareTotal", contains(3_322_000, 2_376_000)))
 			.andExpect(jsonPath("$.journeys[*].baggageTotal", contains(350_000, 0)))
-			.andExpect(jsonPath("$.journeys[*].discount", contains(121_428, 78_572)))
+			.andExpect(jsonPath("$.journeys[*].serviceFeeTotal", contains(50_000, 50_000)))
+			.andExpect(jsonPath("$.journeys[*].discount", contains(121_080, 78_920)))
 			.andExpect(jsonPath("$.fareTotal").value(5_698_000))
+			.andExpect(jsonPath("$.serviceFeeTotal").value(100_000))
 			.andExpect(jsonPath("$.discountTotal").value(200_000))
-			.andExpect(jsonPath("$.totalAmount").value(5_848_000))
+			.andExpect(jsonPath("$.totalAmount").value(5_948_000))
 			.andReturn()
 			.getResponse()
 			.getContentAsString();
@@ -103,7 +105,8 @@ class BookingHoldTest {
 
 		long id = TestBookings.bookingId(jdbc, code);
 		assertThat(jdbc.sql("""
-				SELECT status, user_id, voucher_id, fare_total, baggage_total, discount_total, total_amount, contact_email
+				SELECT status, user_id, voucher_id, fare_total, baggage_total, service_fee_total, discount_total,
+				       total_amount, contact_email
 				FROM bookings WHERE id = ?
 				""").param(id).query().singleRow())
 			.containsEntry("status", "PENDING_PAYMENT")
@@ -111,14 +114,15 @@ class BookingHoldTest {
 			.containsEntry("voucher_id", welcome)
 			.containsEntry("fare_total", 5_698_000L)
 			.containsEntry("baggage_total", 350_000L)
+			.containsEntry("service_fee_total", 100_000L)
 			.containsEntry("discount_total", 200_000L)
-			.containsEntry("total_amount", 5_848_000L)
+			.containsEntry("total_amount", 5_948_000L)
 			.containsEntry("contact_email", "an@example.com");
 		assertThat(jdbc.sql("""
 				SELECT direction || ':' || fare_family_name || ':' || cabin_class || ':' || discount_amount
 				FROM booking_journeys WHERE booking_id = ? ORDER BY direction
 				""").param(id).query(String.class).list())
-			.containsExactly("OUTBOUND:Eco:ECONOMY:121428", "RETURN:Eco:ECONOMY:78572");
+			.containsExactly("OUTBOUND:Eco:ECONOMY:121080", "RETURN:Eco:ECONOMY:78920");
 		assertThat(jdbc.sql("""
 				SELECT s.adult_price FROM booking_segments s JOIN booking_journeys j ON j.id = s.journey_id
 				WHERE j.booking_id = ? AND s.status = 'ACTIVE' ORDER BY j.direction, s.seq

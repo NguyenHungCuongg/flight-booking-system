@@ -45,12 +45,26 @@ public class Reschedules {
 	/** BR-74. Bên gọi đã khoá booking và yêu cầu, và yêu cầu đang {@code PENDING_PAYMENT} (hoặc vừa được chèn). */
 	@Transactional(propagation = Propagation.MANDATORY)
 	public void complete(long id) {
-		long journeyId = jdbc.sql("SELECT journey_id FROM reschedules WHERE id = ?")
+		record RescheduleRow(long bookingId, long journeyId, long oldFareTotal, long newFareTotal, long changeFeeTotal,
+				long amountDue) {
+		}
+		RescheduleRow row = jdbc.sql("""
+				SELECT booking_id, journey_id, old_fare_total, new_fare_total, change_fee_total, amount_due
+				FROM reschedules WHERE id = ?
+				""")
 			.param(id)
-			.query(Long.class)
+			.query((rs, n) -> new RescheduleRow(rs.getLong("booking_id"), rs.getLong("journey_id"),
+					rs.getLong("old_fare_total"), rs.getLong("new_fare_total"), rs.getLong("change_fee_total"),
+					rs.getLong("amount_due")))
 			.single();
-		bookings.completeChange(journeyId, id);
-		jdbc.sql("UPDATE reschedules SET status = 'COMPLETED', completed_at = now() WHERE id = ?").param(id).update();
+		bookings.completeChange(row.journeyId(), id);
+		Instant completedAt = jdbc
+			.sql("UPDATE reschedules SET status = 'COMPLETED', completed_at = now() WHERE id = ? RETURNING completed_at")
+			.param(id)
+			.query((rs, n) -> rs.getObject("completed_at", OffsetDateTime.class).toInstant())
+			.single();
+		bookings.recordRescheduleLedger(row.bookingId(), row.journeyId(), row.oldFareTotal(), row.newFareTotal(),
+				row.changeFeeTotal(), row.amountDue(), completedAt);
 		events.publishEvent(new RescheduleCompleted(id));
 	}
 

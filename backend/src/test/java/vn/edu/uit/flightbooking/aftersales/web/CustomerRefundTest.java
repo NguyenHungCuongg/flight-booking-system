@@ -189,7 +189,7 @@ class CustomerRefundTest {
 			.update();
 		assertThat(cancellation.expire(bookingId)).isTrue();
 
-		mvc.perform(get("/api/payments/vnpay/ipn").params(TestVnpay.callback(vnpay, txnRef, 3_020_000, "00")))
+		mvc.perform(get("/api/payments/vnpay/ipn").params(TestVnpay.callback(vnpay, txnRef, 3_070_000, "00")))
 			.andExpect(status().isOk());
 
 		long paymentId = jdbc.sql("SELECT id FROM payments WHERE booking_id = ? AND kind = 'CHARGE'")
@@ -199,7 +199,7 @@ class CustomerRefundTest {
 		assertThat(jdbc.sql("SELECT * FROM refund_requests WHERE booking_id = ?").param(bookingId).query().singleRow())
 			.containsEntry("source", "INVALID_PAYMENT").containsEntry("status", "PENDING")
 			.containsEntry("journey_id", null).containsEntry("payment_id", paymentId)
-			.containsEntry("base_amount", 3_020_000L).containsEntry("refund_amount", 3_020_000L)
+			.containsEntry("base_amount", 3_070_000L).containsEntry("refund_amount", 3_070_000L)
 			.containsEntry("fee_amount", 0L).containsEntry("requested_by", null);
 		assertThat(jdbc.sql("SELECT status FROM bookings WHERE id = ?").param(bookingId).query(String.class).single())
 			.isEqualTo("EXPIRED");

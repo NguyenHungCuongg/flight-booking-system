@@ -70,7 +70,7 @@ class PaymentRefundTest {
 		String code = TestBookings.holdCode(mvc, customer.session(), TestBookings.body(trip, Map.of()));
 		bookingId = TestBookings.bookingId(jdbc, code);
 		txnA = TestVnpay.start(mvc, customer.session(), code);
-		mvc.perform(get("/api/payments/vnpay/ipn").params(TestVnpay.callback(vnpay, txnA, 3_020_000, "00")))
+		mvc.perform(get("/api/payments/vnpay/ipn").params(TestVnpay.callback(vnpay, txnA, 3_070_000, "00")))
 			.andExpect(status().isOk());
 		chargeA = jdbc.sql("SELECT id FROM payments WHERE txn_ref = ?").param(txnA).query(Long.class).single();
 		txnB = UUID.randomUUID().toString().replace("-", "");
@@ -118,7 +118,7 @@ class PaymentRefundTest {
 		assertThat(retry).isEqualTo(new RefundOutcome(2_500_000, null));
 		assertThat(api.requests().getLast()).containsEntry("vnp_TxnRef", txnA)
 			.containsEntry("vnp_TransactionType", "03");
-		assertThat(payments.unrefunded(chargeA)).isEqualTo(520_000);
+		assertThat(payments.unrefunded(chargeA)).isEqualTo(570_000);
 		assertThat(payments.unrefunded(chargeB)).isZero();
 	}
 
@@ -128,7 +128,7 @@ class PaymentRefundTest {
 		assertThat(payments.refund(order(100_000, chargeA, List.of())).refunded()).isEqualTo(100_000);
 		assertThat(payments.refund(order(100_000, null, List.of(chargeB))).refunded()).isEqualTo(100_000);
 		assertThat(api.requests()).extracting(r -> r.get("vnp_TxnRef")).containsExactly(txnA, txnA);
-		assertThat(payments.unrefunded(chargeA)).isEqualTo(2_820_000);
+		assertThat(payments.unrefunded(chargeA)).isEqualTo(2_870_000);
 	}
 
 	/** Lỗi mạng: dòng FAILED không có mã phản hồi. */

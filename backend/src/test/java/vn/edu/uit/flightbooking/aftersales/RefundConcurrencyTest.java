@@ -129,6 +129,9 @@ class RefundConcurrencyTest {
 				DELETE FROM booking_segments WHERE journey_id IN
 				    (SELECT j.id FROM booking_journeys j JOIN bookings b ON b.id = j.booking_id WHERE b.user_id = ?)
 				""").param(userId).update();
+		jdbc.sql("DELETE FROM financial_entries WHERE booking_id IN (SELECT id FROM bookings WHERE user_id = ?)")
+			.param(userId)
+			.update();
 		jdbc.sql("DELETE FROM booking_journeys WHERE booking_id IN (SELECT id FROM bookings WHERE user_id = ?)")
 			.param(userId)
 			.update();

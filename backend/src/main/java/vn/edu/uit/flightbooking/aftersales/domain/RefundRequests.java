@@ -1,5 +1,7 @@
 package vn.edu.uit.flightbooking.aftersales.domain;
 
+import java.time.Instant;
+import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.Optional;
 
@@ -30,7 +32,7 @@ import vn.edu.uit.flightbooking.payment.PaymentApi.RefundOutcome;
 public class RefundRequests {
 
 	private record Locked(long bookingId, Long journeyId, Long paymentId, RefundSource source, RefundStatus status,
-			long refundAmount) {
+			long baseAmount, long feeAmount, long refundAmount, Long activeFareTotal) {
 	}
 
 	private final JdbcClient jdbc;
@@ -108,7 +110,7 @@ public class RefundRequests {
 				return Optional.of(error);
 			}
 		}
-		complete(id);
+		complete(id, r);
 		return Optional.empty();
 	}
 
@@ -145,13 +147,23 @@ public class RefundRequests {
 			payments.refundManually(order(id, r, remaining, staffId));
 		}
 		jdbc.sql("UPDATE refund_requests SET staff_note = ? WHERE id = ?").params(note, id).update();
-		complete(id);
+		complete(id, r);
 	}
 
-	private void complete(long id) {
-		jdbc.sql("UPDATE refund_requests SET status = 'COMPLETED', completed_at = now(), last_error = NULL WHERE id = ?")
+	private void complete(long id, Locked r) {
+		Instant completedAt = jdbc.sql("""
+				UPDATE refund_requests SET status = 'COMPLETED', completed_at = now(), last_error = NULL
+				WHERE id = ?
+				RETURNING completed_at
+				""")
 			.param(id)
-			.update();
+			.query((rs, n) -> rs.getObject("completed_at", OffsetDateTime.class).toInstant())
+			.single();
+		if (r.source() != RefundSource.INVALID_PAYMENT && r.journeyId() != null) {
+			long activeFare = r.activeFareTotal() != null ? r.activeFareTotal() : r.baseAmount();
+			bookings.recordRefundLedger(r.bookingId(), r.journeyId(), r.source().name(), activeFare, r.baseAmount(),
+					r.feeAmount(), r.refundAmount(), completedAt);
+		}
 		events.publishEvent(new RefundCompleted(id));
 	}
 
@@ -191,13 +203,15 @@ public class RefundRequests {
 
 	private Locked lock(long id) {
 		return jdbc.sql("""
-				SELECT booking_id, journey_id, payment_id, source, status, refund_amount
+				SELECT booking_id, journey_id, payment_id, source, status, base_amount, fee_amount, refund_amount,
+				       active_fare_total
 				FROM refund_requests WHERE id = ? FOR UPDATE
 				""")
 			.param(id)
 			.query((rs, n) -> new Locked(rs.getLong("booking_id"), rs.getObject("journey_id", Long.class),
 					rs.getObject("payment_id", Long.class), RefundSource.valueOf(rs.getString("source")),
-					RefundStatus.valueOf(rs.getString("status")), rs.getLong("refund_amount")))
+					RefundStatus.valueOf(rs.getString("status")), rs.getLong("base_amount"), rs.getLong("fee_amount"),
+					rs.getLong("refund_amount"), rs.getObject("active_fare_total", Long.class)))
 			.optional()
 			.orElseThrow(RefundRequests::notFound);
 	}

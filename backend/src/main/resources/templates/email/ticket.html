@@ -65,6 +65,10 @@
         </tr>
       </tbody>
     </table>
+    <p th:if="${serviceFeeTotal > 0}" style="margin-bottom: 4px; color: #555e67; font-size: 14px">
+      Trong đó phí dịch vụ đại lý:
+      <span th:text="${#numbers.formatInteger(serviceFeeTotal, 1, 'POINT')}">50.000</span> đ
+    </p>
     <p>
       Tổng thanh toán:
       <strong

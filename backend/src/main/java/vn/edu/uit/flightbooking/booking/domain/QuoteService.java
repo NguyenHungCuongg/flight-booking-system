@@ -102,6 +102,8 @@ public class QuoteService {
 
 		int childPercent = settings.getInt(SettingKey.PRICING_CHILD_PERCENT);
 		int infantPercent = settings.getInt(SettingKey.PRICING_INFANT_PERCENT);
+		long domesticFee = settings.getInt(SettingKey.PRICING_SERVICE_FEE_DOMESTIC);
+		long internationalFee = settings.getInt(SettingKey.PRICING_SERVICE_FEE_INTERNATIONAL);
 		Map<PassengerType, Long> counts = passengers.stream()
 			.collect(Collectors.groupingBy(PassengerRequest::type, () -> new EnumMap<>(PassengerType.class),
 					Collectors.counting()));
@@ -110,25 +112,35 @@ public class QuoteService {
 			.toList();
 		List<Long> fareTotals = fares.stream().map(f -> f.stream().mapToLong(PassengerFare::total).sum()).toList();
 		List<Long> baggageTotals = baggage.stream().map(b -> b.stream().mapToLong(BaggageLine::price).sum()).toList();
-		List<Long> subtotals = IntStream.range(0, itineraries.size())
-			.mapToObj(i -> fareTotals.get(i) + baggageTotals.get(i))
+		List<Long> serviceFeePerSeats = itineraries.stream()
+			.map(it -> it.segments().stream().anyMatch(PricedSegment::international) ? internationalFee : domesticFee)
 			.toList();
+		List<Long> serviceFeeTotals = serviceFeePerSeats.stream().map(fee -> fee * seated).toList();
 		long fareTotal = sum(fareTotals);
 		long baggageTotal = sum(baggageTotals);
+		long serviceFeeTotal = sum(serviceFeeTotals);
 
 		List<VoucherApi.JourneyCharge> charges = IntStream.range(0, itineraries.size())
 			.mapToObj(i -> new VoucherApi.JourneyCharge(directions.get(i).name(), itineraries.get(i).airlineCode(),
-					fareTotals.get(i), baggageTotals.get(i), 0L))
+					fareTotals.get(i), baggageTotals.get(i), serviceFeeTotals.get(i)))
 			.toList();
 		Optional<VoucherApi.Applied> voucher = voucher(userId, request.voucherCode(), charges);
 		long discount = voucher.map(VoucherApi.Applied::discountTotal).orElse(0L);
+		String fundedBy = voucher.map(VoucherApi.Applied::fundedBy).orElse(null);
 		Map<String, Long> discountByDir = voucher.map(VoucherApi.Applied::discountByDirection).orElse(Map.of());
-		List<JourneyQuote> journeys = IntStream.range(0, itineraries.size())
-			.mapToObj(i -> new JourneyQuote(directions.get(i), itineraries.get(i), fares.get(i), baggage.get(i),
-					fareTotals.get(i), baggageTotals.get(i), discountByDir.getOrDefault(directions.get(i).name(), 0L)))
-			.toList();
-		return new Quote(journeys, voucher.map(VoucherApi.Applied::voucherId).orElse(null), fareTotal, baggageTotal,
-				discount, fareTotal + baggageTotal - discount, childPercent, infantPercent);
+		List<JourneyQuote> journeys = IntStream.range(0, itineraries.size()).mapToObj(i -> {
+			long share = discountByDir.getOrDefault(directions.get(i).name(), 0L);
+			long agencyDiscount = "AGENCY".equals(fundedBy) ? share : 0L;
+			long airlineDiscount = "AIRLINE".equals(fundedBy) ? share : 0L;
+			return new JourneyQuote(directions.get(i), itineraries.get(i), fares.get(i), baggage.get(i),
+					fareTotals.get(i), baggageTotals.get(i), serviceFeePerSeats.get(i), serviceFeeTotals.get(i),
+					catalog.airlineCommissionRate(itineraries.get(i).airlineCode()), agencyDiscount, airlineDiscount,
+					share);
+		}).toList();
+		return new Quote(journeys, voucher.map(VoucherApi.Applied::voucherId).orElse(null),
+				voucher.map(VoucherApi.Applied::code).orElse(null), fundedBy,
+				voucher.map(VoucherApi.Applied::airlineCode).orElse(null), fareTotal, baggageTotal, serviceFeeTotal,
+				discount, fareTotal + baggageTotal + serviceFeeTotal - discount, childPercent, infantPercent);
 	}
 
 	/** Chiều đi, rồi chiều về nếu là khứ hồi (FR-12), đúng thứ tự đó. */

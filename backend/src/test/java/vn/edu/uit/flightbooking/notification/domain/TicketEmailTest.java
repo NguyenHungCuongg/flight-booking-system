@@ -76,7 +76,7 @@ class TicketEmailTest {
 			.param(bookingId)
 			.query(String.class)
 			.list();
-		assertThat(html).contains(code, "NGUYEN VAN AN", "Q1100", "Q1200", "QHA", "QHB", "QHE", "3.322.000",
+		assertThat(html).contains(code, "NGUYEN VAN AN", "Q1100", "Q1200", "QHA", "QHB", "QHE", "3.372.000", "50.000",
 				"06:00 " + DAY.format(DateTimeFormatter.ofPattern("dd/MM/yyyy")),
 				"http://localhost:3000/bookings/" + code);
 		assertThat(html).contains(numbers);

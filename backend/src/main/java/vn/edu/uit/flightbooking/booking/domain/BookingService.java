@@ -55,9 +55,10 @@ public class BookingService {
 	/** Mã trùng thì không thêm dòng nào (sinh mã khác); vi phạm {@code uq_bookings_voucher_user} vẫn báo lỗi. */
 	private static final String INSERT_BOOKING = """
 			INSERT INTO bookings (code, user_id, status, contact_name, contact_email, contact_phone, voucher_id,
-			                      fare_total, baggage_total, discount_total, total_amount, hold_expires_at)
+			                      fare_total, baggage_total, service_fee_total, discount_total, total_amount,
+			                      hold_expires_at)
 			VALUES (:code, :userId, 'PENDING_PAYMENT', :name, :email, :phone, :voucherId,
-			        :fareTotal, :baggageTotal, :discountTotal, :totalAmount, :holdExpiresAt)
+			        :fareTotal, :baggageTotal, :serviceFeeTotal, :discountTotal, :totalAmount, :holdExpiresAt)
 			ON CONFLICT (code) DO NOTHING
 			RETURNING id
 			""";
@@ -65,9 +66,12 @@ public class BookingService {
 	private static final String INSERT_JOURNEY = """
 			INSERT INTO booking_journeys (booking_id, direction, airline_code, fare_family_id, fare_family_name,
 			                              cabin_class, cabin_class_name, benefits, carry_on_kg, checked_baggage_kg,
-			                              refundable, refund_fee, changeable, change_fee, discount_amount)
+			                              refundable, refund_fee, changeable, change_fee, service_fee_per_seat,
+			                              service_fee_total, commission_rate, agency_discount_amount,
+			                              airline_discount_amount, discount_amount)
 			VALUES (:bookingId, :direction, :airlineCode, :fareFamilyId, :name, :cabin, :cabinName, :benefits,
-			        :carryOnKg, :checkedBaggageKg, :refundable, :refundFee, :changeable, :changeFee, :discount)
+			        :carryOnKg, :checkedBaggageKg, :refundable, :refundFee, :changeable, :changeFee,
+			        :serviceFeePerSeat, :serviceFeeTotal, :commissionRate, :agencyDiscount, :airlineDiscount, :discount)
 			RETURNING id
 			""";
 
@@ -120,8 +124,11 @@ public class BookingService {
 
 	private final PassengerOverlapGuard overlapGuard;
 
+	private final FinancialLedger ledger;
+
 	BookingService(QuoteService quotes, SeatInventory seats, VoucherApi vouchers, SettingsApi settings,
-			JdbcClient jdbc, ApplicationEventPublisher events, PassengerOverlapGuard overlapGuard) {
+			JdbcClient jdbc, ApplicationEventPublisher events, PassengerOverlapGuard overlapGuard,
+			FinancialLedger ledger) {
 		this.quotes = quotes;
 		this.seats = seats;
 		this.vouchers = vouchers;
@@ -129,6 +136,7 @@ public class BookingService {
 		this.jdbc = jdbc;
 		this.events = events;
 		this.overlapGuard = overlapGuard;
+		this.ledger = ledger;
 	}
 
 	/**
@@ -222,9 +230,12 @@ public class BookingService {
 	@Transactional
 	public void issue(long bookingId) {
 		jdbc.sql(ISSUE_TICKETS).param("bookingId", bookingId).update();
-		jdbc.sql("UPDATE bookings SET status = 'ISSUED', issued_at = now(), updated_at = now() WHERE id = ?")
+		Instant issuedAt = jdbc.sql(
+				"UPDATE bookings SET status = 'ISSUED', issued_at = now(), updated_at = now() WHERE id = ? RETURNING issued_at")
 			.param(bookingId)
-			.update();
+			.query((rs, n) -> rs.getObject("issued_at", OffsetDateTime.class).toInstant())
+			.single();
+		ledger.recordIssuance(bookingId, issuedAt);
 		events.publishEvent(new BookingIssued(bookingId));
 	}
 
@@ -260,6 +271,7 @@ public class BookingService {
 				.param("voucherId", quote.voucherId())
 				.param("fareTotal", quote.fareTotal())
 				.param("baggageTotal", quote.baggageTotal())
+				.param("serviceFeeTotal", quote.serviceFeeTotal())
 				.param("discountTotal", quote.discountTotal())
 				.param("totalAmount", quote.totalAmount())
 				.param("holdExpiresAt", holdExpiresAt.atOffset(ZoneOffset.UTC))
@@ -305,6 +317,11 @@ public class BookingService {
 			.param("refundFee", fare.refundFee())
 			.param("changeable", fare.changeable())
 			.param("changeFee", fare.changeFee())
+			.param("serviceFeePerSeat", journey.serviceFeePerSeat())
+			.param("serviceFeeTotal", journey.serviceFeeTotal())
+			.param("commissionRate", journey.commissionRate())
+			.param("agencyDiscount", journey.agencyDiscount())
+			.param("airlineDiscount", journey.airlineDiscount())
 			.param("discount", journey.discount())
 			.query(Long.class)
 			.single();

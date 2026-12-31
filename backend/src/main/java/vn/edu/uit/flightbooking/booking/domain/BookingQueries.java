@@ -56,11 +56,12 @@ public class BookingQueries {
 	public record BaggageView(int passengerIndex, int weightKg, long price) {
 	}
 
-	/** Quy định gói giá là snapshot lúc giữ chỗ (BR-24); {@code discount}: phần mức giảm của chiều (BR-33). */
+	/** Quy định gói giá là snapshot lúc giữ chỗ (BR-24); kèm phí dịch vụ đại lý và phân tách giảm giá (spec §3.1–3.2). */
 	public record JourneyView(Direction direction, String status, String airlineCode, String fareFamilyName,
 			String cabinClass, String cabinClassName, String benefits, int carryOnKg, int checkedBaggageKg,
-			boolean refundable, long refundFee, boolean changeable, long changeFee, long discount,
-			List<SegmentView> segments, List<BaggageView> baggage) {
+			boolean refundable, long refundFee, boolean changeable, long changeFee, long serviceFeeTotal,
+			long agencyDiscount, long airlineDiscount, long discount, List<SegmentView> segments,
+			List<BaggageView> baggage) {
 	}
 
 	/** {@code ticketNumber} là {@code null} cho tới khi xuất vé. */
@@ -91,10 +92,10 @@ public class BookingQueries {
 
 	/** {@code reschedules}: các yêu cầu đổi chuyến, cũ nhất trước. */
 	public record BookingDetail(String code, BookingStatus status, OffsetDateTime holdExpiresAt,
-			OffsetDateTime issuedAt, OffsetDateTime createdAt, Contact contact, String voucherCode, long fareTotal,
-			long baggageTotal, long discountTotal, long totalAmount, List<JourneyView> journeys,
-			List<PassengerView> passengers, List<PaymentView> payments, List<RefundRequestView> refundRequests,
-			List<RescheduleView> reschedules) {
+			OffsetDateTime issuedAt, OffsetDateTime createdAt, Contact contact, String voucherCode,
+			String voucherFundedBy, String voucherAirlineCode, long fareTotal, long baggageTotal, long serviceFeeTotal,
+			long discountTotal, long totalAmount, List<JourneyView> journeys, List<PassengerView> passengers,
+			List<PaymentView> payments, List<RefundRequestView> refundRequests, List<RescheduleView> reschedules) {
 	}
 
 	/** S-02: chi tiết kèm tài khoản đã đặt. */
@@ -102,8 +103,9 @@ public class BookingQueries {
 	}
 
 	private record Row(long id, long userId, String code, BookingStatus status, Contact contact, String voucherCode,
-			long fareTotal, long baggageTotal, long discountTotal, long totalAmount, OffsetDateTime holdExpiresAt,
-			OffsetDateTime issuedAt, OffsetDateTime createdAt) {
+			String voucherFundedBy, String voucherAirlineCode, long fareTotal, long baggageTotal, long serviceFeeTotal,
+			long discountTotal, long totalAmount, OffsetDateTime holdExpiresAt, OffsetDateTime issuedAt,
+			OffsetDateTime createdAt) {
 	}
 
 	private record Loaded(long userId, BookingDetail detail) {
@@ -125,12 +127,13 @@ public class BookingQueries {
 
 	private record JourneyRow(long id, Direction direction, String status, String airlineCode, String fareFamilyName,
 			String cabinClass, String cabinClassName, String benefits, int carryOnKg, int checkedBaggageKg,
-			boolean refundable, long refundFee, boolean changeable, long changeFee, long discount) {
+			boolean refundable, long refundFee, boolean changeable, long changeFee, long serviceFeeTotal,
+			long agencyDiscount, long airlineDiscount, long discount) {
 
 		JourneyView view(List<SegmentView> segments, List<BaggageView> baggage) {
 			return new JourneyView(direction, status, airlineCode, fareFamilyName, cabinClass, cabinClassName, benefits,
-					carryOnKg, checkedBaggageKg, refundable, refundFee, changeable, changeFee, discount, segments,
-					baggage);
+					carryOnKg, checkedBaggageKg, refundable, refundFee, changeable, changeFee, serviceFeeTotal,
+					agencyDiscount, airlineDiscount, discount, segments, baggage);
 		}
 
 	}
@@ -181,7 +184,8 @@ public class BookingQueries {
 
 	private static final String BOOKING = """
 			SELECT b.id, b.user_id, b.code, b.status, b.contact_name, b.contact_email, b.contact_phone,
-			       v.code AS voucher_code, b.fare_total, b.baggage_total, b.discount_total, b.total_amount,
+			       v.code AS voucher_code, v.funded_by AS voucher_funded_by, v.airline_code AS voucher_airline_code,
+			       b.fare_total, b.baggage_total, b.service_fee_total, b.discount_total, b.total_amount,
 			       b.hold_expires_at, b.issued_at, b.created_at
 			FROM bookings b
 			LEFT JOIN vouchers v ON v.id = b.voucher_id
@@ -192,7 +196,8 @@ public class BookingQueries {
 			SELECT j.id, j.direction, j.status, j.airline_code, j.fare_family_name, j.cabin_class,
 			       CASE WHEN j.cabin_class_name <> '' THEN j.cabin_class_name ELSE cc.name END AS cabin_class_name,
 			       j.benefits, j.carry_on_kg, j.checked_baggage_kg,
-			       j.refundable, j.refund_fee, j.changeable, j.change_fee, j.discount_amount
+			       j.refundable, j.refund_fee, j.changeable, j.change_fee,
+			       j.service_fee_total, j.agency_discount_amount, j.airline_discount_amount, j.discount_amount
 			FROM booking_journeys j
 			LEFT JOIN cabin_classes cc ON cc.code = j.cabin_class
 			WHERE j.booking_id = :id
@@ -437,9 +442,10 @@ public class BookingQueries {
 				.toList()))
 			.toList();
 		return new BookingDetail(booking.code(), booking.status(), booking.holdExpiresAt(), booking.issuedAt(),
-				booking.createdAt(), booking.contact(), booking.voucherCode(), booking.fareTotal(),
-				booking.baggageTotal(), booking.discountTotal(), booking.totalAmount(), journeyViews, passengerViews,
-				payments, refundRequests, reschedules);
+				booking.createdAt(), booking.contact(), booking.voucherCode(), booking.voucherFundedBy(),
+				booking.voucherAirlineCode(), booking.fareTotal(), booking.baggageTotal(), booking.serviceFeeTotal(),
+				booking.discountTotal(), booking.totalAmount(), journeyViews, passengerViews, payments, refundRequests,
+				reschedules);
 	}
 
 	private static SummaryRow summary(ResultSet rs, int rowNum) throws SQLException {
@@ -452,7 +458,8 @@ public class BookingQueries {
 		return new Row(rs.getLong("id"), rs.getLong("user_id"), rs.getString("code"),
 				BookingStatus.valueOf(rs.getString("status")),
 				new Contact(rs.getString("contact_name"), rs.getString("contact_email"), rs.getString("contact_phone")),
-				rs.getString("voucher_code"), rs.getLong("fare_total"), rs.getLong("baggage_total"),
+				rs.getString("voucher_code"), rs.getString("voucher_funded_by"), rs.getString("voucher_airline_code"),
+				rs.getLong("fare_total"), rs.getLong("baggage_total"), rs.getLong("service_fee_total"),
 				rs.getLong("discount_total"), rs.getLong("total_amount"), vietnam(rs, "hold_expires_at"),
 				vietnam(rs, "issued_at"), vietnam(rs, "created_at"));
 	}
@@ -462,7 +469,9 @@ public class BookingQueries {
 				rs.getString("airline_code"), rs.getString("fare_family_name"), rs.getString("cabin_class"),
 				rs.getString("cabin_class_name"), rs.getString("benefits"), rs.getInt("carry_on_kg"),
 				rs.getInt("checked_baggage_kg"), rs.getBoolean("refundable"), rs.getLong("refund_fee"),
-				rs.getBoolean("changeable"), rs.getLong("change_fee"), rs.getLong("discount_amount"));
+				rs.getBoolean("changeable"), rs.getLong("change_fee"), rs.getLong("service_fee_total"),
+				rs.getLong("agency_discount_amount"), rs.getLong("airline_discount_amount"),
+				rs.getLong("discount_amount"));
 	}
 
 	private static SegmentRow segment(ResultSet rs, int rowNum) throws SQLException {

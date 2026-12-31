@@ -93,7 +93,7 @@ class BookingPaymentTest {
 		assertThat(params).containsEntry("vnp_Version", "2.1.0")
 			.containsEntry("vnp_Command", "pay")
 			.containsEntry("vnp_TmnCode", TestVnpay.TMN_CODE)
-			.containsEntry("vnp_Amount", "302000000")
+			.containsEntry("vnp_Amount", "307000000")
 			.containsEntry("vnp_CurrCode", "VND")
 			.containsEntry("vnp_OrderInfo", "Thanh toan dat ve " + code)
 			.containsEntry("vnp_OrderType", "other")
@@ -114,7 +114,7 @@ class BookingPaymentTest {
 			.containsEntry("kind", "CHARGE")
 			.containsEntry("provider", "VNPAY")
 			.containsEntry("status", "PENDING")
-			.containsEntry("amount", 3_020_000L)
+			.containsEntry("amount", 3_070_000L)
 			.containsEntry("same_expiry", true)
 			.containsEntry("completed_at", null);
 
@@ -171,7 +171,7 @@ class BookingPaymentTest {
 			.andExpect(jsonPath("$.payments.length()").value(1))
 			.andExpect(jsonPath("$.payments[0].kind").value("CHARGE"))
 			.andExpect(jsonPath("$.payments[0].status").value("PENDING"))
-			.andExpect(jsonPath("$.payments[0].amount").value(3_020_000))
+			.andExpect(jsonPath("$.payments[0].amount").value(3_070_000))
 			.andExpect(jsonPath("$.payments[0].createdAt").isNotEmpty())
 			.andExpect(jsonPath("$.payments[0].completedAt").value(nullValue()));
 	}

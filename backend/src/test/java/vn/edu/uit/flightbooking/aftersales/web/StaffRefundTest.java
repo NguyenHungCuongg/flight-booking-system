@@ -105,7 +105,7 @@ class StaffRefundTest {
 			.param(bookingId)
 			.update();
 		assertThat(cancellation.expire(bookingId)).isTrue();
-		ipn(txnRef, 3_020_000);
+		ipn(txnRef, 3_070_000);
 		return jdbc.sql("SELECT id FROM refund_requests WHERE source = 'INVALID_PAYMENT' AND booking_id = ?")
 			.param(bookingId)
 			.query(Long.class)
@@ -153,8 +153,8 @@ class StaffRefundTest {
 		String code = TestBookings.holdCode(mvc, customer.session(), TestBookings.body(trip, Map.of()));
 		String first = TestVnpay.start(mvc, customer.session(), code);
 		String second = TestVnpay.start(mvc, customer.session(), code);
-		ipn(first, 3_020_000);
-		ipn(second, 3_020_000);
+		ipn(first, 3_070_000);
+		ipn(second, 3_070_000);
 		long invalid = jdbc.sql("SELECT id FROM refund_requests WHERE source = 'INVALID_PAYMENT' AND booking_id = ?")
 			.param(TestBookings.bookingId(jdbc, code)).query(Long.class).single();
 		long journey = TestRefunds.requestId(mvc, customer.session(), code, "OUTBOUND", "Đổi kế hoạch");
@@ -163,7 +163,7 @@ class StaffRefundTest {
 		act(invalid, "approve", null).andExpect(jsonPath("$.status").value("COMPLETED"));
 
 		assertThat(api.requests()).extracting(r -> r.get("vnp_TxnRef") + ":" + r.get("vnp_TransactionType") + ":"
-				+ r.get("vnp_Amount")).containsExactly(first + ":03:272000000", second + ":02:302000000");
+				+ r.get("vnp_Amount")).containsExactly(first + ":03:272000000", second + ":02:307000000");
 		assertThat(jdbc.sql("SELECT status FROM bookings WHERE code = ?").param(code).query(String.class).single())
 			.isEqualTo("REFUNDED");
 	}
@@ -211,7 +211,7 @@ class StaffRefundTest {
 		act(id, "approve", null).andExpect(status().isOk()).andExpect(jsonPath("$.status").value("COMPLETED"));
 
 		assertThat(api.requests()).singleElement().satisfies(sent -> assertThat(sent)
-			.containsEntry("vnp_TransactionType", "02").containsEntry("vnp_Amount", "302000000"));
+			.containsEntry("vnp_TransactionType", "02").containsEntry("vnp_Amount", "307000000"));
 		assertThat(jdbc.sql("""
 				SELECT b.status FROM bookings b JOIN refund_requests r ON r.booking_id = b.id WHERE r.id = ?
 				""").param(id).query(String.class).single()).isEqualTo("EXPIRED");

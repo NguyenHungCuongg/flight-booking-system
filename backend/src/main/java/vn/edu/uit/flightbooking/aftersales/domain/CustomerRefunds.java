@@ -43,8 +43,9 @@ public class CustomerRefunds {
 		try {
 			long id = jdbc.sql("""
 					INSERT INTO refund_requests (booking_id, journey_id, source, status, base_amount, fee_amount,
-					                             refund_amount, reason, requested_by)
-					VALUES (:bookingId, :journeyId, 'CUSTOMER', 'PENDING', :base, :fee, :refund, :reason, :userId)
+					                             refund_amount, active_fare_total, reason, requested_by)
+					VALUES (:bookingId, :journeyId, 'CUSTOMER', 'PENDING', :base, :fee, :refund, :activeFare, :reason,
+					        :userId)
 					RETURNING id
 					""")
 				.param("bookingId", journey.bookingId())
@@ -52,6 +53,7 @@ public class CustomerRefunds {
 				.param("base", quote.journeyValue())
 				.param("fee", quote.fee())
 				.param("refund", quote.refundAmount())
+				.param("activeFare", journey.activeFareTotal())
 				.param("reason", reason.strip())
 				.param("userId", userId)
 				.query(Long.class)

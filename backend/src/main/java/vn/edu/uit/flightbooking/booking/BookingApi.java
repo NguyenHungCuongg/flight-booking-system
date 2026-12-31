@@ -17,6 +17,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import vn.edu.uit.flightbooking.booking.domain.BookingCancellation;
 import vn.edu.uit.flightbooking.booking.domain.BookingChanges;
+import vn.edu.uit.flightbooking.booking.domain.FinancialLedger;
 import vn.edu.uit.flightbooking.booking.domain.PassengerOverlapGuard;
 import vn.edu.uit.flightbooking.flight.FlightApi.PricedSegment;
 
@@ -48,8 +49,8 @@ public class BookingApi {
 	}
 
 	/** {@code tickets}: vé đã có số của các chặng ACTIVE, theo chiều, thứ tự chặng rồi thứ tự khách. */
-	public record IssuedBooking(String code, String contactName, String contactEmail, long totalAmount,
-			List<IssuedTicket> tickets) {
+	public record IssuedBooking(String code, String contactName, String contactEmail, long serviceFeeTotal,
+			long totalAmount, List<IssuedTicket> tickets) {
 	}
 
 	/** Người liên hệ của booking trên chuyến cho thông báo đổi giờ hoặc huỷ chuyến (Plan 16). */
@@ -57,13 +58,13 @@ public class BookingApi {
 	}
 
 	/**
-	 * Một chiều của booking cho hậu mãi. {@code refundFee}: phí mỗi khách chiếm ghế (snapshot); {@code seated}: số khách
-	 * không phải em bé; {@code firstDeparture}: giờ cất cánh sớm nhất của các chặng ACTIVE, {@code null} khi không còn
-	 * chặng nào; {@code value}: giá trị chiều (Q-08, BR-52). {@code changeFee}: phí đổi mỗi khách chiếm ghế (snapshot).
+	 * Một chiều của booking cho hậu mãi. {@code value}: giá trị chiều hoàn được khi khách tự hủy (không hoàn phí dịch
+	 * vụ đại lý, spec §3.3); {@code currentPaid}: số tiền khách thực trả cho giá trị hiện hữu của chiều (gồm phí dịch
+	 * vụ, dùng khi hãng hủy chuyến); {@code activeFareTotal}: tổng giá vé các chặng ACTIVE hiện tại.
 	 */
 	public record JourneyRef(long bookingId, long journeyId, boolean bookingIssued, boolean journeyActive,
 			boolean refundable, long refundFee, boolean changeable, long changeFee, int seated, Instant firstDeparture,
-			long value) {
+			long value, long currentPaid, long activeFareTotal) {
 	}
 
 	/**
@@ -87,7 +88,7 @@ public class BookingApi {
 	private record Other(String direction, Instant firstDeparture, Instant lastArrival) {
 	}
 
-	private record Contact(String code, String name, String email, long totalAmount) {
+	private record Contact(String code, String name, String email, long serviceFeeTotal, long totalAmount) {
 	}
 
 	private static final String TICKETS = """
@@ -105,7 +106,7 @@ public class BookingApi {
 			ORDER BY j.direction, s.seq, p.id
 			""";
 
-	/** Q-08: giá trị một chiều gồm vé các chặng ACTIVE và hành lý, trừ phần giảm giá của chiều. */
+	/** Q-08 + spec §3.3: {@code value} loại phí dịch vụ (hoàn CUSTOMER), {@code current_paid} gồm phí dịch vụ (FLIGHT_CANCELLED). */
 	private static final String JOURNEY_COLUMNS = """
 			SELECT b.id AS booking_id, b.user_id, b.status = 'ISSUED' AS booking_issued,
 			       j.id AS journey_id, j.status = 'ACTIVE' AS journey_active, j.refundable, j.refund_fee,
@@ -113,10 +114,16 @@ public class BookingApi {
 			       (SELECT count(*) FROM passengers p WHERE p.booking_id = b.id AND p.type <> 'INFANT') AS seated,
 			       (SELECT min(f.departure_time) FROM booking_segments s JOIN flights f ON f.id = s.flight_id
 			        WHERE s.journey_id = j.id AND s.status = 'ACTIVE') AS first_departure,
+			       COALESCE((SELECT SUM(t.fare_amount) FROM tickets t JOIN booking_segments s ON s.id = t.segment_id
+			                 WHERE s.journey_id = j.id AND s.status = 'ACTIVE'), 0) AS active_fare_total,
 			       GREATEST(COALESCE((SELECT SUM(t.fare_amount) FROM tickets t JOIN booking_segments s ON s.id = t.segment_id
 			                          WHERE s.journey_id = j.id AND s.status = 'ACTIVE'), 0)
 			              + COALESCE((SELECT SUM(bb.price) FROM booking_baggage bb WHERE bb.journey_id = j.id), 0)
-			              - j.discount_amount, 0) AS value
+			              - j.discount_amount, 0) AS value,
+			       GREATEST(COALESCE((SELECT SUM(t.fare_amount) FROM tickets t JOIN booking_segments s ON s.id = t.segment_id
+			                          WHERE s.journey_id = j.id AND s.status = 'ACTIVE'), 0)
+			              + COALESCE((SELECT SUM(bb.price) FROM booking_baggage bb WHERE bb.journey_id = j.id), 0)
+			              + j.service_fee_total - j.discount_amount, 0) AS current_paid
 			FROM bookings b
 			JOIN booking_journeys j ON j.booking_id = b.id
 			""";
@@ -169,12 +176,15 @@ public class BookingApi {
 
 	private final PassengerOverlapGuard overlapGuard;
 
+	private final FinancialLedger ledger;
+
 	BookingApi(JdbcClient jdbc, BookingCancellation cancellation, BookingChanges changes,
-			PassengerOverlapGuard overlapGuard) {
+			PassengerOverlapGuard overlapGuard, FinancialLedger ledger) {
 		this.jdbc = jdbc;
 		this.cancellation = cancellation;
 		this.changes = changes;
 		this.overlapGuard = overlapGuard;
+		this.ledger = ledger;
 	}
 
 	/** BR-104: rỗng khi không có booking, booking của người khác hoặc booking không có chiều đó. */
@@ -252,6 +262,22 @@ public class BookingApi {
 		changes.cancel(rescheduleId);
 	}
 
+	/** Spec §3.3: ghi bút toán đổi chuyến vào sổ {@code financial_entries} trong transaction hoàn tất đổi chuyến. */
+	@Transactional(propagation = Propagation.MANDATORY)
+	public void recordRescheduleLedger(long bookingId, long journeyId, long oldFareTotal, long newFareTotal,
+			long changeFeeTotal, long amountDue, Instant occurredAt) {
+		ledger.recordReschedule(bookingId, journeyId, oldFareTotal, newFareTotal, changeFeeTotal, amountDue,
+				occurredAt);
+	}
+
+	/** Spec §3.3: ghi bút toán hoàn vé vào sổ {@code financial_entries} trong transaction hoàn tất hoàn vé. */
+	@Transactional(propagation = Propagation.MANDATORY)
+	public void recordRefundLedger(long bookingId, long journeyId, String source, long activeFareTotal,
+			long baseAmount, long feeAmount, long refundAmount, Instant occurredAt) {
+		ledger.recordRefund(bookingId, journeyId, source, activeFareTotal, baseAmount, feeAmount, refundAmount,
+				occurredAt);
+	}
+
 	/**
 	 * BR-84 (c): các chiều ACTIVE của booking ISSUED có chặng ACTIVE trên chuyến, theo booking id rồi journey id.
 	 * Bên gọi đã khoá booking.
@@ -327,7 +353,8 @@ public class BookingApi {
 						rs.getBoolean("booking_issued"), rs.getBoolean("journey_active"),
 						rs.getBoolean("refundable"), rs.getLong("refund_fee"), rs.getBoolean("changeable"),
 						rs.getLong("change_fee"), rs.getInt("seated"),
-						first == null ? null : first.toInstant(), rs.getLong("value")));
+						first == null ? null : first.toInstant(), rs.getLong("value"), rs.getLong("current_paid"),
+						rs.getLong("active_fare_total")));
 	}
 
 	private Optional<JourneyRef> read(long userId, String code, String direction) {
@@ -342,10 +369,11 @@ public class BookingApi {
 
 	@Transactional(readOnly = true)
 	public IssuedBooking issued(long bookingId) {
-		Contact contact = jdbc.sql("SELECT code, contact_name, contact_email, total_amount FROM bookings WHERE id = ?")
+		Contact contact = jdbc
+			.sql("SELECT code, contact_name, contact_email, service_fee_total, total_amount FROM bookings WHERE id = ?")
 			.param(bookingId)
 			.query((rs, rowNum) -> new Contact(rs.getString("code"), rs.getString("contact_name"),
-					rs.getString("contact_email"), rs.getLong("total_amount")))
+					rs.getString("contact_email"), rs.getLong("service_fee_total"), rs.getLong("total_amount")))
 			.single();
 		List<IssuedTicket> tickets = jdbc.sql(TICKETS)
 			.param("id", bookingId)
@@ -355,7 +383,8 @@ public class BookingApi {
 					rs.getString("arrival_airport"), local(rs, "arrival_time", "arrival_timezone"),
 					rs.getString("ticket_number")))
 			.list();
-		return new IssuedBooking(contact.code(), contact.name(), contact.email(), contact.totalAmount(), tickets);
+		return new IssuedBooking(contact.code(), contact.name(), contact.email(), contact.serviceFeeTotal(),
+				contact.totalAmount(), tickets);
 	}
 
 	private static OffsetDateTime local(ResultSet rs, String time, String zone) throws SQLException {

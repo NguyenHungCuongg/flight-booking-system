@@ -81,9 +81,9 @@ class VnpayCallbackTest {
 		return mvc.perform(get("/api/payments/vnpay/return").params(params)).andExpect(status().isFound());
 	}
 
-	/** Kết quả thành công cho lượt thu {@code ref}, đúng số tiền. */
+	/** Kết quả thành công cho lượt thu {@code ref}, đúng số tiền (3.020.000 vé + 50.000 phí dịch vụ). */
 	LinkedMultiValueMap<String, String> paid(String ref) {
-		return TestVnpay.callback(vnpay, ref, 3_020_000, "00");
+		return TestVnpay.callback(vnpay, ref, 3_070_000, "00");
 	}
 
 	String bookingStatus() {
@@ -164,7 +164,7 @@ class VnpayCallbackTest {
 	/** FR-30: khách huỷ trên VNPay (mã 24) thì lượt thu FAILED, booking vẫn chờ; thử lại bằng lượt thu mới thì được. */
 	@Test
 	void failedPaymentKeepsBookingPendingAndAllowsRetry() throws Exception {
-		LinkedMultiValueMap<String, String> cancelledOnVnpay = TestVnpay.callback(vnpay, txnRef, 3_020_000, "24");
+		LinkedMultiValueMap<String, String> cancelledOnVnpay = TestVnpay.callback(vnpay, txnRef, 3_070_000, "24");
 		ipn(cancelledOnVnpay).andExpect(jsonPath("$.RspCode").value("00"));
 		back(cancelledOnVnpay)
 			.andExpect(redirectedUrl("http://localhost:3000/bookings/" + code + "?payment=failed"));
@@ -256,7 +256,7 @@ class VnpayCallbackTest {
 		assertThat(jdbc.sql("SELECT reschedule_id FROM payments WHERE txn_ref = ?").param(ref).query(Long.class).single())
 			.isEqualTo(rescheduleId);
 		assertThat(events.stream(PaymentSucceeded.class))
-			.containsExactly(new PaymentSucceeded(paymentId(txnRef), bookingId, null, 3_020_000),
+			.containsExactly(new PaymentSucceeded(paymentId(txnRef), bookingId, null, 3_070_000),
 					new PaymentSucceeded(paymentId(ref), bookingId, rescheduleId, 500_000));
 		assertThat(events.stream(UnexpectedPaymentReceived.class)).isEmpty();
 		assertThat(events.stream(BookingIssued.class)).hasSize(1);

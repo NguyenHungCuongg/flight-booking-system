@@ -150,8 +150,9 @@ class BookingQuoteTest {
 			.andExpect(jsonPath("$.journeys[0].discount").value(0))
 			.andExpect(jsonPath("$.fareTotal").value(9_060_000))
 			.andExpect(jsonPath("$.baggageTotal").value(0))
+			.andExpect(jsonPath("$.serviceFeeTotal").value(150_000))
 			.andExpect(jsonPath("$.discountTotal").value(0))
-			.andExpect(jsonPath("$.totalAmount").value(9_060_000));
+			.andExpect(jsonPath("$.totalAmount").value(9_210_000));
 	}
 
 	/**
@@ -192,7 +193,8 @@ class BookingQuoteTest {
 		traveller.put("nationality", "VN");
 		traveller.put("passportExpiry", DAY.plusMonths(6).toString());
 		quote(Map.of("journeys", toSingapore, "passengers", List.of(traveller))).andExpect(status().isOk())
-			.andExpect(jsonPath("$.totalAmount").value(1_000_000));
+			.andExpect(jsonPath("$.serviceFeeTotal").value(100_000))
+			.andExpect(jsonPath("$.totalAmount").value(1_100_000));
 	}
 
 	/** Giới hạn 10 chuyến mỗi hành trình chặn khoá hàng loạt chuyến bay trước khi báo giá kiểm tra. */
@@ -285,11 +287,13 @@ class BookingQuoteTest {
 			.andExpect(jsonPath("$.journeys[*].direction", contains("OUTBOUND", "RETURN")))
 			.andExpect(jsonPath("$.journeys[*].fareTotal", contains(3_322_000, 2_376_000)))
 			.andExpect(jsonPath("$.journeys[*].baggageTotal", contains(350_000, 0)))
-			.andExpect(jsonPath("$.journeys[*].discount", contains(121_428, 78_572)))
+			.andExpect(jsonPath("$.journeys[*].serviceFeeTotal", contains(50_000, 50_000)))
+			.andExpect(jsonPath("$.journeys[*].discount", contains(121_080, 78_920)))
 			.andExpect(jsonPath("$.fareTotal").value(5_698_000))
 			.andExpect(jsonPath("$.baggageTotal").value(350_000))
+			.andExpect(jsonPath("$.serviceFeeTotal").value(100_000))
 			.andExpect(jsonPath("$.discountTotal").value(200_000))
-			.andExpect(jsonPath("$.totalAmount").value(5_848_000));
+			.andExpect(jsonPath("$.totalAmount").value(5_948_000));
 
 		assertThat(TestVouchers.usedCount(jdbc, welcome)).isZero();
 		assertThat(jdbc.sql("""
@@ -332,10 +336,10 @@ class BookingQuoteTest {
 		booking("QABCDF", customer.id(), voucher, "EXPIRED");
 		booking("QABCDG", customer.id(), voucher, "CANCELLED");
 
-		// 10% của 3.020.000; mã viết thường vẫn dùng được.
+		// 10% của 3.070.000 (3.020.000 giá vé + 50.000 phí dịch vụ); mã viết thường vẫn dùng được.
 		quote(Map.of("voucherCode", "qvonce")).andExpect(status().isOk())
-			.andExpect(jsonPath("$.discountTotal").value(302_000))
-			.andExpect(jsonPath("$.totalAmount").value(2_718_000));
+			.andExpect(jsonPath("$.discountTotal").value(307_000))
+			.andExpect(jsonPath("$.totalAmount").value(2_763_000));
 
 		booking("QABCDH", customer.id(), voucher, "REFUNDED");
 		quote(Map.of("voucherCode", "QVONCE")).andExpect(status().isConflict())
@@ -346,7 +350,7 @@ class BookingQuoteTest {
 	/** BR-30, BR-31: lý do từ chối đi ra API; ô voucher để trống là không dùng voucher; giảm 100% thì tổng bằng 0. */
 	@Test
 	void voucherReasonsBlankCodeAndFullDiscount() throws Exception {
-		TestVouchers.insert(jdbc, "QVMIN", Map.of("min_order_amount", 3_020_001));
+		TestVouchers.insert(jdbc, "QVMIN", Map.of("min_order_amount", 3_070_001));
 		TestVouchers.insert(jdbc, "QVFREE", Map.of("discount_value", 100));
 
 		quote(Map.of("voucherCode", "QVMIN")).andExpect(status().isConflict())
@@ -358,8 +362,8 @@ class BookingQuoteTest {
 		quote(Map.of("journeys", List.of(journey("OUTBOUND", firstLeg, secondLeg), journey("RETURN", back)),
 				"voucherCode", "QVFREE"))
 			.andExpect(status().isOk())
-			.andExpect(jsonPath("$.journeys[*].discount", contains(3_020_000, 2_160_000)))
-			.andExpect(jsonPath("$.discountTotal").value(5_180_000))
+			.andExpect(jsonPath("$.journeys[*].discount", contains(3_070_000, 2_210_000)))
+			.andExpect(jsonPath("$.discountTotal").value(5_280_000))
 			.andExpect(jsonPath("$.totalAmount").value(0));
 	}
 

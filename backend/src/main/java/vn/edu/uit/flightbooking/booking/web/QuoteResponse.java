@@ -6,22 +6,23 @@ import vn.edu.uit.flightbooking.booking.domain.Direction;
 import vn.edu.uit.flightbooking.booking.domain.Quote;
 
 /**
- * Phản hồi của POST /bookings/quote, đúng các trường của ví dụ TDD §8.8, thêm {@code passengerFares} để C-07 hiện
- * giá vé theo loại khách (FR-20). Không lộ các trường nội bộ mà giữ chỗ cần.
+ * Phản hồi của POST /bookings/quote (FR-20, spec §3.1–3.2): minh bạch giá vé, hành lý, phí dịch vụ đại lý và giảm giá
+ * kèm nguồn tài trợ voucher.
  */
-public record QuoteResponse(List<JourneyTotals> journeys, long fareTotal, long baggageTotal, long discountTotal,
-		long totalAmount) {
+public record QuoteResponse(List<JourneyTotals> journeys, long fareTotal, long baggageTotal, long serviceFeeTotal,
+		long discountTotal, String voucherFundedBy, String voucherAirlineCode, long totalAmount) {
 
-	public record JourneyTotals(Direction direction, long fareTotal, long baggageTotal, long discount,
-			List<Quote.PassengerFare> passengerFares) {
+	public record JourneyTotals(Direction direction, long fareTotal, long baggageTotal, long serviceFeeTotal,
+			long agencyDiscount, long airlineDiscount, long discount, List<Quote.PassengerFare> passengerFares) {
 	}
 
 	static QuoteResponse of(Quote quote) {
 		return new QuoteResponse(quote.journeys()
 			.stream()
-			.map(j -> new JourneyTotals(j.direction(), j.fareTotal(), j.baggageTotal(), j.discount(),
-					j.passengerFares()))
-			.toList(), quote.fareTotal(), quote.baggageTotal(), quote.discountTotal(), quote.totalAmount());
+			.map(j -> new JourneyTotals(j.direction(), j.fareTotal(), j.baggageTotal(), j.serviceFeeTotal(),
+					j.agencyDiscount(), j.airlineDiscount(), j.discount(), j.passengerFares()))
+			.toList(), quote.fareTotal(), quote.baggageTotal(), quote.serviceFeeTotal(), quote.discountTotal(),
+				quote.voucherFundedBy(), quote.voucherAirlineCode(), quote.totalAmount());
 	}
 
 }
