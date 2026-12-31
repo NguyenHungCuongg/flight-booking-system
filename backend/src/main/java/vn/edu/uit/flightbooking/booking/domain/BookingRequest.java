@@ -2,6 +2,7 @@ package vn.edu.uit.flightbooking.booking.domain;
 
 import java.time.LocalDate;
 import java.util.List;
+import java.util.Locale;
 
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Email;
@@ -37,21 +38,23 @@ public record BookingRequest(@NotNull @Size(max = 10) List<@NotNull @Valid Journ
 	}
 
 	/**
-	 * Quốc tịch và hộ chiếu chỉ bắt buộc khi hành trình có chặng quốc tế (BR-13). Ô để trống trên form gửi chuỗi rỗng,
-	 * nên chuỗi trống được coi là không khai.
+	 * Giấy tờ định danh bắt buộc cho mọi hành khách (spec §3.12): nội địa dùng CCCD/Hộ chiếu (trẻ em/em bé thêm Giấy
+	 * khai sinh), quốc tế bắt buộc Hộ chiếu kèm quốc tịch và ngày hết hạn. Chuẩn hoá loại bỏ khoảng trắng và viết hoa
+	 * {@code idNumber} trước khi validate và lưu.
 	 */
 	public record PassengerRequest(@NotNull PassengerType type,
 			@NotNull @Size(max = 50) @Pattern(regexp = NAME, message = NAME_MESSAGE) String lastName,
 			@NotNull @Size(max = 50) @Pattern(regexp = NAME, message = NAME_MESSAGE) String firstName,
 			@NotNull Gender gender, @NotNull LocalDate dateOfBirth,
-			@Pattern(regexp = "[A-Z]{2}", message = "Mã quốc gia gồm 2 chữ cái in hoa") String nationality,
+			DocumentType idType,
 			@Pattern(regexp = "[A-Z0-9]{6,20}",
-					message = "Số hộ chiếu gồm 6–20 chữ in hoa hoặc chữ số") String passportNumber,
+					message = "Số giấy tờ gồm 6–20 chữ in hoa hoặc chữ số") String idNumber,
+			@Pattern(regexp = "[A-Z]{2}", message = "Mã quốc gia gồm 2 chữ cái in hoa") String nationality,
 			LocalDate passportExpiry) {
 
 		public PassengerRequest {
-			nationality = blankToNull(nationality);
-			passportNumber = blankToNull(passportNumber);
+			idNumber = normalizeIdNumber(idNumber);
+			nationality = normalizeNationality(nationality);
 		}
 
 	}
@@ -68,8 +71,16 @@ public record BookingRequest(@NotNull @Size(max = 10) List<@NotNull @Valid Journ
 					message = "Số điện thoại gồm 9–15 chữ số, có thể có dấu + ở đầu") String phone) {
 	}
 
-	private static String blankToNull(String value) {
-		return value == null || value.isBlank() ? null : value;
+	private static String normalizeIdNumber(String value) {
+		if (value == null) {
+			return null;
+		}
+		String compact = value.replaceAll("\\s+", "");
+		return compact.isEmpty() ? null : compact.toUpperCase(Locale.ROOT);
+	}
+
+	private static String normalizeNationality(String value) {
+		return value == null || value.isBlank() ? null : value.strip().toUpperCase(Locale.ROOT);
 	}
 
 }

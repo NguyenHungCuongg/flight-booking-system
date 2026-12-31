@@ -17,6 +17,7 @@ import org.springframework.transaction.annotation.Transactional;
 import vn.edu.uit.flightbooking.aftersales.domain.JourneyRules.Action;
 import vn.edu.uit.flightbooking.booking.BookingApi;
 import vn.edu.uit.flightbooking.booking.BookingApi.ChangeRef;
+import vn.edu.uit.flightbooking.booking.BookingApi.TimeWindow;
 import vn.edu.uit.flightbooking.common.BusinessException;
 import vn.edu.uit.flightbooking.common.ErrorCode;
 import vn.edu.uit.flightbooking.common.SettingKey;
@@ -98,13 +99,15 @@ public class CustomerReschedules {
 		ChangeRef ref = bookings.change(userId, code, direction).orElseThrow(CustomerReschedules::notFound);
 		rules.check(ref.journey(), Action.CHANGE);
 		PricedJourney priced = validate(ref, flightIds);
+		bookings.checkPassengerOverlapForRescheduleReadOnly(ref.journey().bookingId(), ref.journey().journeyId(),
+				windowsOf(priced));
 		return quoteOf(ref, priced, settings.getInt(SettingKey.PRICING_CHILD_PERCENT),
 				settings.getInt(SettingKey.PRICING_INFANT_PERCENT));
 	}
 
 	/**
-	 * FR-61, BR-73: khoá chuyến mới, rồi booking, chèn yêu cầu, giữ ghế (TDD §5.4). Không phải trả gì thì hoàn tất
-	 * ngay, nếu không chờ thanh toán đến hết hạn giữ chỗ.
+	 * FR-61, BR-73: khoá chuyến mới, rồi booking, kiểm tra trùng khung giờ (kèm khoá advisory), chèn yêu cầu, giữ ghế
+	 * (TDD §5.4). Không phải trả gì thì hoàn tất ngay, nếu không chờ thanh toán đến hết hạn giữ chỗ.
 	 */
 	@Transactional
 	public RescheduleCreatedResponse confirm(long userId, String code, String direction, List<Long> flightIds) {
@@ -112,6 +115,8 @@ public class CustomerReschedules {
 		ChangeRef ref = bookings.lockChange(userId, code, direction).orElseThrow(CustomerReschedules::notFound);
 		rules.check(ref.journey(), Action.CHANGE);
 		PricedJourney priced = validate(ref, flightIds);
+		bookings.checkPassengerOverlapForReschedule(ref.journey().bookingId(), ref.journey().journeyId(),
+				windowsOf(priced));
 		int childPercent = settings.getInt(SettingKey.PRICING_CHILD_PERCENT);
 		int infantPercent = settings.getInt(SettingKey.PRICING_INFANT_PERCENT);
 		RescheduleQuote quote = quoteOf(ref, priced, childPercent, infantPercent);
@@ -210,6 +215,13 @@ public class CustomerReschedules {
 	private static boolean keepsOrder(ChangeRef ref, Instant departure, Instant arrival) {
 		return (ref.departAfter() == null || departure.isAfter(ref.departAfter()))
 				&& (ref.arriveBefore() == null || ref.arriveBefore().isAfter(arrival));
+	}
+
+	private static List<TimeWindow> windowsOf(PricedJourney priced) {
+		return priced.segments()
+			.stream()
+			.map(s -> new TimeWindow(s.departureTime().toInstant(), s.arrivalTime().toInstant()))
+			.toList();
 	}
 
 	private static List<Long> flightIds(Itinerary itinerary) {

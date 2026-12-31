@@ -46,7 +46,8 @@ public class FlightQueries {
 	}
 
 	public record ManifestPassenger(String bookingCode, String lastName, String firstName, String type,
-			String ticketNumber, String cabinClass, String cabinClassName, String contactPhone, String contactEmail) {
+			String idType, String idNumber, String ticketNumber, String cabinClass, String cabinClassName,
+			String contactPhone, String contactEmail) {
 	}
 
 	public record Manifest(FlightView flight, List<ManifestPassenger> passengers) {
@@ -141,7 +142,7 @@ public class FlightQueries {
 			.findFirst()
 			.orElseThrow(FlightService::notFound);
 		List<ManifestPassenger> passengers = jdbc.sql("""
-				SELECT b.code AS booking_code, p.last_name, p.first_name, p.type,
+				SELECT b.code AS booking_code, p.last_name, p.first_name, p.type, p.id_type, p.id_number,
 				       t.ticket_number, j.cabin_class,
 				       CASE WHEN j.cabin_class_name <> '' THEN j.cabin_class_name ELSE cc.name END AS cabin_class_name,
 				       b.contact_phone, b.contact_email
@@ -157,7 +158,8 @@ public class FlightQueries {
 				""")
 			.param("flightId", id)
 			.query((rs, n) -> new ManifestPassenger(rs.getString("booking_code"), rs.getString("last_name"),
-					rs.getString("first_name"), rs.getString("type"), rs.getString("ticket_number"),
+					rs.getString("first_name"), rs.getString("type"), rs.getString("id_type"),
+					rs.getString("id_number"), rs.getString("ticket_number"),
 					rs.getString("cabin_class"), rs.getString("cabin_class_name"), rs.getString("contact_phone"),
 					rs.getString("contact_email")))
 			.list();

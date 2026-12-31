@@ -81,6 +81,8 @@ class ManifestTest {
 			.andExpect(jsonPath("$.passengers[*].type").value(contains("INFANT", "CHILD", "ADULT")))
 			.andExpect(jsonPath("$.passengers[0].bookingCode").value(code))
 			.andExpect(jsonPath("$.passengers[0].lastName").value("NGUYEN"))
+			.andExpect(jsonPath("$.passengers[0].idType").value("BIRTH_CERT"))
+			.andExpect(jsonPath("$.passengers[0].idNumber").value(matchesPattern("KS\\d{8}")))
 			.andExpect(jsonPath("$.passengers[0].ticketNumber").value(matchesPattern("901\\d{10}")))
 			.andExpect(jsonPath("$.passengers[0].cabinClass").value("ECONOMY"))
 			.andExpect(jsonPath("$.passengers[0].contactPhone").value("0901234567"))

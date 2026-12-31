@@ -78,9 +78,9 @@ public class BookingService {
 			""";
 
 	private static final String INSERT_PASSENGER = """
-			INSERT INTO passengers (booking_id, type, last_name, first_name, gender, date_of_birth, nationality,
-			                        passport_number, passport_expiry)
-			VALUES (:bookingId, :type, :lastName, :firstName, :gender, :dateOfBirth, :nationality, :passportNumber,
+			INSERT INTO passengers (booking_id, type, last_name, first_name, gender, date_of_birth, id_type, id_number,
+			                        nationality, passport_expiry)
+			VALUES (:bookingId, :type, :lastName, :firstName, :gender, :dateOfBirth, :idType, :idNumber, :nationality,
 			        :passportExpiry)
 			RETURNING id
 			""";
@@ -118,14 +118,17 @@ public class BookingService {
 
 	private final ApplicationEventPublisher events;
 
+	private final PassengerOverlapGuard overlapGuard;
+
 	BookingService(QuoteService quotes, SeatInventory seats, VoucherApi vouchers, SettingsApi settings,
-			JdbcClient jdbc, ApplicationEventPublisher events) {
+			JdbcClient jdbc, ApplicationEventPublisher events, PassengerOverlapGuard overlapGuard) {
 		this.quotes = quotes;
 		this.seats = seats;
 		this.vouchers = vouchers;
 		this.settings = settings;
 		this.jdbc = jdbc;
 		this.events = events;
+		this.overlapGuard = overlapGuard;
 	}
 
 	/**
@@ -144,6 +147,7 @@ public class BookingService {
 		if (!flightIds.isEmpty()) {
 			seats.lockFlights(flightIds);
 		}
+		overlapGuard.lockPassengers(request.passengers());
 		Quote quote = quotes.quote(userId, request);
 		List<PassengerRequest> passengers = request.passengers();
 		int seated = (int) passengers.stream().filter(p -> p.type() != PassengerType.INFANT).count();
@@ -275,8 +279,9 @@ public class BookingService {
 			.param("firstName", p.firstName())
 			.param("gender", p.gender().name())
 			.param("dateOfBirth", p.dateOfBirth())
+			.param("idType", p.idType().name())
+			.param("idNumber", p.idNumber())
 			.param("nationality", p.nationality())
-			.param("passportNumber", p.passportNumber())
 			.param("passportExpiry", p.passportExpiry())
 			.query(Long.class)
 			.single();

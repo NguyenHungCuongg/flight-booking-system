@@ -8,6 +8,7 @@ public enum SettingKey {
 	BOOKING_HOLD_MINUTES("booking.hold_minutes", 5, 60),
 	BOOKING_MIN_HOURS_BEFORE_DEPARTURE("booking.min_hours_before_departure", 0, 72),
 	BOOKING_MAX_SEATED_PASSENGERS("booking.max_seated_passengers", 1, 9),
+	BOOKING_PASSENGER_OVERLAP_BUFFER_MINUTES("booking.passenger_overlap_buffer_minutes", 0, 360),
 	PRICING_CHILD_PERCENT("pricing.child_percent", 0, 100),
 	PRICING_INFANT_PERCENT("pricing.infant_percent", 0, 100),
 	AFTERSALES_MIN_HOURS_BEFORE_DEPARTURE("aftersales.min_hours_before_departure", 0, 168),

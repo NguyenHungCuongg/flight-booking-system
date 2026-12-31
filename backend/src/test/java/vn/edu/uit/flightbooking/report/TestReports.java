@@ -153,8 +153,8 @@ public final class TestReports {
 
 	public static long insertPassenger(JdbcClient jdbc, long bookingId, String lastName, String firstName) {
 		return jdbc.sql("""
-				INSERT INTO passengers (booking_id, type, last_name, first_name, gender, date_of_birth)
-				VALUES (?, 'ADULT', ?, ?, 'MALE', '1990-01-01')
+				INSERT INTO passengers (booking_id, type, last_name, first_name, gender, date_of_birth, id_type, id_number)
+				VALUES (?, 'ADULT', ?, ?, 'MALE', '1990-01-01', 'CCCD', '079200000001')
 				RETURNING id
 				""")
 			.params(bookingId, lastName, firstName)

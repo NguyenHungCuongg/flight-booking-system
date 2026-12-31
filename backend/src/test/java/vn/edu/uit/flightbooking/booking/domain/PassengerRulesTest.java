@@ -17,19 +17,24 @@ import vn.edu.uit.flightbooking.booking.domain.BookingRequest.PassengerRequest;
 import vn.edu.uit.flightbooking.common.BusinessException;
 import vn.edu.uit.flightbooking.common.ErrorCode;
 
-/** BR-10, BR-11, BR-13: logic thuần, không cần Spring. */
+/** BR-10, BR-11, BR-13 (định danh CCCD/Hộ chiếu/Giấy khai sinh): logic thuần, không cần Spring. */
 class PassengerRulesTest {
 
 	static final LocalDate FLIGHT = LocalDate.of(2026, 12, 1);
 
 	static final LocalDate ADULT_BORN = LocalDate.of(1990, 5, 20);
 
-	static PassengerRequest passenger(PassengerType type, LocalDate dateOfBirth) {
-		return new PassengerRequest(type, "NGUYEN", "VAN AN", Gender.MALE, dateOfBirth, null, null, null);
+	static final LocalDate CHILD_BORN = LocalDate.of(2020, 1, 1);
+
+	static final LocalDate INFANT_BORN = LocalDate.of(2026, 1, 1);
+
+	static PassengerRequest domestic(PassengerType type, LocalDate dateOfBirth, DocumentType idType, String idNumber) {
+		return new PassengerRequest(type, "NGUYEN", "VAN AN", Gender.MALE, dateOfBirth, idType, idNumber, null, null);
 	}
 
-	static PassengerRequest withPassport(LocalDate expiry) {
-		return new PassengerRequest(ADULT, "NGUYEN", "VAN AN", Gender.MALE, ADULT_BORN, "VN", "C1234567", expiry);
+	static PassengerRequest withPassport(PassengerType type, LocalDate dateOfBirth, String number, LocalDate expiry) {
+		return new PassengerRequest(type, "NGUYEN", "VAN AN", Gender.MALE, dateOfBirth, DocumentType.PASSPORT, number,
+				"VN", expiry);
 	}
 
 	/** Gọi {@link PassengerRules#checkDetails} rồi ném lỗi như báo giá làm khi chỉ có lỗi hành khách. */
@@ -62,21 +67,22 @@ class PassengerRulesTest {
 	/** BR-10: loại khách khớp tuổi, ngày sinh không sau ngày bay; mọi lỗi trả một lần, đúng vị trí khách. */
 	@Test
 	void declaredTypeMustMatchAgeAndBirthCannotFollowFlight() {
-		details(List.of(passenger(ADULT, ADULT_BORN), passenger(INFANT, FLIGHT)), FLIGHT, FLIGHT,
-				false);
+		details(List.of(domestic(ADULT, ADULT_BORN, DocumentType.CCCD, "079200012345"),
+				domestic(INFANT, FLIGHT, DocumentType.BIRTH_CERT, "KS20260001")), FLIGHT, FLIGHT, false);
 
-		assertThat(fieldsOf(() -> details(List.of(passenger(ADULT, ADULT_BORN),
-				passenger(CHILD, LocalDate.of(2024, 12, 2)), passenger(INFANT, FLIGHT.plusDays(1))), FLIGHT, FLIGHT,
-				false)))
+		assertThat(fieldsOf(() -> details(List.of(
+				domestic(ADULT, ADULT_BORN, DocumentType.CCCD, "079200012345"),
+				domestic(CHILD, LocalDate.of(2024, 12, 2), DocumentType.BIRTH_CERT, "KS20240001"),
+				domestic(INFANT, FLIGHT.plusDays(1), DocumentType.BIRTH_CERT, "KS20260002")), FLIGHT, FLIGHT, false)))
 			.containsExactly("passengers[1].dateOfBirth", "passengers[2].dateOfBirth");
 	}
 
 	/** BR-11: ít nhất 1 người lớn, em bé không nhiều hơn người lớn, em bé không chiếm ghế. */
 	@Test
 	void countsNeedAnAdultFewerInfantsAndSeatLimit() {
-		PassengerRequest adult = passenger(ADULT, ADULT_BORN);
-		PassengerRequest child = passenger(CHILD, LocalDate.of(2020, 1, 1));
-		PassengerRequest infant = passenger(INFANT, LocalDate.of(2026, 1, 1));
+		PassengerRequest adult = domestic(ADULT, ADULT_BORN, DocumentType.CCCD, "079200012345");
+		PassengerRequest child = domestic(CHILD, CHILD_BORN, DocumentType.BIRTH_CERT, "KS20200001");
+		PassengerRequest infant = domestic(INFANT, INFANT_BORN, DocumentType.BIRTH_CERT, "KS20260001");
 
 		PassengerRules.checkCounts(List.of(adult, adult, infant, infant), 2);
 		assertThat(fieldsOf(() -> PassengerRules.checkCounts(List.of(child), 9))).containsExactly("passengers");
@@ -86,32 +92,66 @@ class PassengerRulesTest {
 			.containsExactly("passengers");
 	}
 
-	/** BR-13: hộ chiếu còn hạn tới ít nhất ngày bay chặng cuối + 6 tháng (tính cả biên); nội địa thì không cần. */
+	/** Nội địa: người lớn bắt buộc CCCD 12 số hoặc Hộ chiếu; trẻ em/em bé được dùng Giấy khai sinh. */
+	@Test
+	void domesticDocumentRulesByPassengerType() {
+		details(List.of(
+				domestic(ADULT, ADULT_BORN, DocumentType.CCCD, "079200012345"),
+				domestic(ADULT, ADULT_BORN, DocumentType.PASSPORT, "B1234567"),
+				domestic(CHILD, CHILD_BORN, DocumentType.BIRTH_CERT, "KS20200001"),
+				domestic(INFANT, INFANT_BORN, DocumentType.BIRTH_CERT, "KS20260001")), FLIGHT, FLIGHT, false);
+
+		assertThat(fieldsOf(() -> details(List.of(domestic(ADULT, ADULT_BORN, null, null)), FLIGHT, FLIGHT, false)))
+			.containsExactly("passengers[0].idType", "passengers[0].idNumber");
+		assertThat(fieldsOf(() -> details(
+				List.of(domestic(ADULT, ADULT_BORN, DocumentType.BIRTH_CERT, "KS19900001")), FLIGHT, FLIGHT, false)))
+			.containsExactly("passengers[0].idType");
+		assertThat(fieldsOf(() -> details(
+				List.of(domestic(ADULT, ADULT_BORN, DocumentType.CCCD, "07920001234")), FLIGHT, FLIGHT, false)))
+			.containsExactly("passengers[0].idNumber");
+		assertThat(fieldsOf(() -> details(
+				List.of(domestic(ADULT, ADULT_BORN, DocumentType.CCCD, "0792000123456")), FLIGHT, FLIGHT, false)))
+			.containsExactly("passengers[0].idNumber");
+		assertThat(fieldsOf(() -> details(
+				List.of(domestic(ADULT, ADULT_BORN, DocumentType.CCCD, "07920001234A")), FLIGHT, FLIGHT, false)))
+			.containsExactly("passengers[0].idNumber");
+	}
+
+	/** BR-13: quốc tế bắt buộc Hộ chiếu + quốc tịch + hạn >= chặng cuối + 6 tháng cho mọi loại khách. */
 	@Test
 	void internationalTripNeedsPassportValidSixMonthsAfterLastDeparture() {
 		LocalDate last = FLIGHT.plusDays(5);
 
-		details(List.of(withPassport(last.plusMonths(6))), FLIGHT, last, true);
-		assertThat(fieldsOf(() -> details(List.of(withPassport(last.plusMonths(6).minusDays(1))),
-				FLIGHT, last, true)))
+		details(List.of(withPassport(ADULT, ADULT_BORN, "C1234567", last.plusMonths(6)),
+				withPassport(CHILD, CHILD_BORN, "C7654321", last.plusMonths(6))), FLIGHT, last, true);
+		assertThat(fieldsOf(() -> details(
+				List.of(withPassport(ADULT, ADULT_BORN, "C1234567", last.plusMonths(6).minusDays(1))), FLIGHT, last,
+				true)))
 			.containsExactly("passengers[0].passportExpiry");
-		assertThat(fieldsOf(
-				() -> details(List.of(passenger(ADULT, ADULT_BORN)), FLIGHT, last, true)))
-			.containsExactly("passengers[0].nationality", "passengers[0].passportNumber",
-					"passengers[0].passportExpiry");
-		details(List.of(passenger(ADULT, ADULT_BORN)), FLIGHT, last, false);
+		assertThat(fieldsOf(() -> details(
+				List.of(domestic(ADULT, ADULT_BORN, DocumentType.CCCD, "079200012345")), FLIGHT, last, true)))
+			.containsExactly("passengers[0].idType", "passengers[0].nationality", "passengers[0].passportExpiry");
+		assertThat(fieldsOf(() -> details(
+				List.of(domestic(ADULT, ADULT_BORN, DocumentType.PASSPORT, "C1234567")), FLIGHT, last, true)))
+			.containsExactly("passengers[0].nationality", "passengers[0].passportExpiry");
 	}
 
+	/** Review Focus #3: chuẩn hoá bỏ mọi khoảng trắng và viết hoa trước khi validate & kiểm tra trùng trong booking. */
 	@Test
-	void duplicatePassportNumberInSameBookingIsRejected() {
-		LocalDate validExpiry = FLIGHT.plusYears(2);
-		PassengerRequest p1 = new PassengerRequest(ADULT, "NGUYEN", "VAN AN", Gender.MALE, ADULT_BORN, "VN", "C1234567",
-				validExpiry);
-		PassengerRequest p2 = new PassengerRequest(ADULT, "TRAN", "THI BINH", Gender.FEMALE, ADULT_BORN, "VN",
-				"C1234567", validExpiry);
+	void normalizesWhitespaceAndCaseOnIdNumberAndRejectsDuplicatesInSameBooking() {
+		PassengerRequest spacedCccd = domestic(ADULT, ADULT_BORN, DocumentType.CCCD, " 0792 0001 2345 ");
+		PassengerRequest plainCccd = domestic(ADULT, ADULT_BORN, DocumentType.CCCD, "079200012345");
+		assertThat(spacedCccd.idNumber()).isEqualTo("079200012345");
 
-		assertThat(fieldsOf(() -> details(List.of(p1, p2), FLIGHT, FLIGHT, true)))
-			.containsExactly("passengers[1].passportNumber");
+		assertThat(fieldsOf(() -> details(List.of(spacedCccd, plainCccd), FLIGHT, FLIGHT, false)))
+			.containsExactly("passengers[1].idNumber");
+
+		PassengerRequest lowerPassport = withPassport(ADULT, ADULT_BORN, " b123 4567 ", FLIGHT.plusYears(2));
+		PassengerRequest upperPassport = withPassport(ADULT, ADULT_BORN, "B1234567", FLIGHT.plusYears(2));
+		assertThat(lowerPassport.idNumber()).isEqualTo("B1234567");
+
+		assertThat(fieldsOf(() -> details(List.of(lowerPassport, upperPassport), FLIGHT, FLIGHT, true)))
+			.containsExactly("passengers[1].idNumber");
 	}
 
 }

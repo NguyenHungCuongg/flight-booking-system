@@ -28,6 +28,7 @@ import vn.edu.uit.flightbooking.booking.domain.BookingRequest.JourneyRequest;
 import vn.edu.uit.flightbooking.booking.domain.BookingRequest.PassengerRequest;
 import vn.edu.uit.flightbooking.booking.domain.BookingService;
 import vn.edu.uit.flightbooking.booking.domain.Direction;
+import vn.edu.uit.flightbooking.booking.domain.DocumentType;
 import vn.edu.uit.flightbooking.booking.domain.Gender;
 import vn.edu.uit.flightbooking.booking.domain.PassengerType;
 import vn.edu.uit.flightbooking.common.BusinessException;
@@ -100,7 +101,7 @@ class RefundConcurrencyTest {
 		BookingRequest request = new BookingRequest(
 				List.of(new JourneyRequest(Direction.OUTBOUND, List.of(flightId), fareFamilyId)),
 				List.of(new PassengerRequest(PassengerType.ADULT, "NGUYEN", "VAN AN", Gender.MALE,
-						LocalDate.of(1990, 5, 20), null, null, null)),
+						LocalDate.of(1990, 5, 20), DocumentType.CCCD, "079200088888", null, null)),
 				List.of(), new ContactRequest("NGUYEN VAN AN", "an@example.com", "0901234567"), null);
 		code = bookings.create(userId, request).code();
 		bookingId = jdbc.sql("SELECT id FROM bookings WHERE code = ?").param(code).query(Long.class).single();

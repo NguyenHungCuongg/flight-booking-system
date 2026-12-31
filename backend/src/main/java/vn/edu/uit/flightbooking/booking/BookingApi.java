@@ -17,6 +17,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import vn.edu.uit.flightbooking.booking.domain.BookingCancellation;
 import vn.edu.uit.flightbooking.booking.domain.BookingChanges;
+import vn.edu.uit.flightbooking.booking.domain.PassengerOverlapGuard;
 import vn.edu.uit.flightbooking.flight.FlightApi.PricedSegment;
 
 /**
@@ -26,9 +27,24 @@ import vn.edu.uit.flightbooking.flight.FlightApi.PricedSegment;
 @Service
 public class BookingApi {
 
-	/** Giờ theo múi giờ sân bay tương ứng (TDD §5.1). */
-	public record IssuedTicket(String passengerName, String flightNumber, String departureAirport,
-			OffsetDateTime departureTime, String arrivalAirport, OffsetDateTime arrivalTime, String ticketNumber) {
+	/** Khung giờ một chặng bay để kiểm tra chống trùng lịch (spec §3.13). */
+	public record TimeWindow(Instant departure, Instant arrival) {
+	}
+
+	/** Giờ theo múi giờ sân bay tương ứng (TDD §5.1), kèm định danh hành khách (spec §3.12). */
+	public record IssuedTicket(String passengerName, String idType, String idNumber, String flightNumber,
+			String departureAirport, OffsetDateTime departureTime, String arrivalAirport, OffsetDateTime arrivalTime,
+			String ticketNumber) {
+
+		public String idTypeLabel() {
+			return switch (idType) {
+				case "CCCD" -> "CCCD";
+				case "PASSPORT" -> "Hộ chiếu";
+				case "BIRTH_CERT" -> "Giấy khai sinh";
+				default -> idType;
+			};
+		}
+
 	}
 
 	/** {@code tickets}: vé đã có số của các chặng ACTIVE, theo chiều, thứ tự chặng rồi thứ tự khách. */
@@ -75,7 +91,7 @@ public class BookingApi {
 	}
 
 	private static final String TICKETS = """
-			SELECT p.last_name || ' ' || p.first_name AS passenger, f.flight_number,
+			SELECT p.last_name || ' ' || p.first_name AS passenger, p.id_type, p.id_number, f.flight_number,
 			       f.departure_airport, dep.timezone AS departure_timezone, f.departure_time,
 			       f.arrival_airport, arr.timezone AS arrival_timezone, f.arrival_time, t.ticket_number
 			FROM tickets t
@@ -151,10 +167,14 @@ public class BookingApi {
 
 	private final BookingChanges changes;
 
-	BookingApi(JdbcClient jdbc, BookingCancellation cancellation, BookingChanges changes) {
+	private final PassengerOverlapGuard overlapGuard;
+
+	BookingApi(JdbcClient jdbc, BookingCancellation cancellation, BookingChanges changes,
+			PassengerOverlapGuard overlapGuard) {
 		this.jdbc = jdbc;
 		this.cancellation = cancellation;
 		this.changes = changes;
+		this.overlapGuard = overlapGuard;
 	}
 
 	/** BR-104: rỗng khi không có booking, booking của người khác hoặc booking không có chiều đó. */
@@ -194,6 +214,23 @@ public class BookingApi {
 	@Transactional
 	public Optional<ChangeRef> lockChange(long userId, String code, String direction) {
 		return lockJourney(userId, code, direction).map(this::changeOf);
+	}
+
+	/**
+	 * Spec §3.13: khoá advisory và kiểm tra trùng khung giờ khi xác nhận đổi chuyến, loại trừ chặng cũ của chiều đang
+	 * đổi ({@code excludeJourneyId}). Bên gọi đã mở transaction và khoá booking.
+	 */
+	@Transactional(propagation = Propagation.MANDATORY)
+	public void checkPassengerOverlapForReschedule(long bookingId, long excludeJourneyId,
+			List<TimeWindow> newSegments) {
+		overlapGuard.checkForReschedule(bookingId, excludeJourneyId, newSegments, true);
+	}
+
+	/** Spec §3.13: kiểm tra chỉ đọc trùng khung giờ khi báo giá đổi chuyến (không giữ khoá advisory). */
+	@Transactional(readOnly = true)
+	public void checkPassengerOverlapForRescheduleReadOnly(long bookingId, long excludeJourneyId,
+			List<TimeWindow> newSegments) {
+		overlapGuard.checkForReschedule(bookingId, excludeJourneyId, newSegments, false);
 	}
 
 	/** BR-73. Bên gọi đã khoá booking. Giữ ghế các chuyến mới, thêm chặng PENDING_CHANGE kèm vé chưa có số. */
@@ -312,7 +349,8 @@ public class BookingApi {
 			.single();
 		List<IssuedTicket> tickets = jdbc.sql(TICKETS)
 			.param("id", bookingId)
-			.query((rs, rowNum) -> new IssuedTicket(rs.getString("passenger"), rs.getString("flight_number"),
+			.query((rs, rowNum) -> new IssuedTicket(rs.getString("passenger"), rs.getString("id_type"),
+					rs.getString("id_number"), rs.getString("flight_number"),
 					rs.getString("departure_airport"), local(rs, "departure_time", "departure_timezone"),
 					rs.getString("arrival_airport"), local(rs, "arrival_time", "arrival_timezone"),
 					rs.getString("ticket_number")))

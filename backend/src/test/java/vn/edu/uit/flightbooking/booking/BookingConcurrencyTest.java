@@ -11,6 +11,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicLong;
 
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -26,6 +27,7 @@ import vn.edu.uit.flightbooking.booking.domain.BookingRequest.JourneyRequest;
 import vn.edu.uit.flightbooking.booking.domain.BookingRequest.PassengerRequest;
 import vn.edu.uit.flightbooking.booking.domain.BookingService;
 import vn.edu.uit.flightbooking.booking.domain.Direction;
+import vn.edu.uit.flightbooking.booking.domain.DocumentType;
 import vn.edu.uit.flightbooking.booking.domain.Gender;
 import vn.edu.uit.flightbooking.booking.domain.PassengerType;
 import vn.edu.uit.flightbooking.common.BusinessException;
@@ -50,6 +52,8 @@ class BookingConcurrencyTest {
 	long fareFamilyId;
 
 	long flightId;
+
+	private final AtomicLong docSeq = new AtomicLong(1);
 
 	/** Chuyến Q8100 QYA→QYB sau 10 ngày, ECONOMY còn 5 ghế, gói Eco 1.000.000. */
 	@BeforeEach
@@ -109,9 +113,10 @@ class BookingConcurrencyTest {
 	}
 
 	BookingRequest request(String voucherCode) {
+		String cccd = "%012d".formatted(79800000000L + docSeq.getAndIncrement());
 		return new BookingRequest(List.of(new JourneyRequest(Direction.OUTBOUND, List.of(flightId), fareFamilyId)),
 				List.of(new PassengerRequest(PassengerType.ADULT, "NGUYEN", "VAN AN", Gender.MALE,
-						LocalDate.of(1990, 5, 20), null, null, null)),
+						LocalDate.of(1990, 5, 20), DocumentType.CCCD, cccd, null, null)),
 				List.of(), new ContactRequest("NGUYEN VAN AN", "an@example.com", "0901234567"), voucherCode);
 	}
 

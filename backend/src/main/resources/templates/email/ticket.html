@@ -34,8 +34,14 @@
       </thead>
       <tbody>
         <tr th:each="t : ${tickets}" style="border-bottom: 1px solid #e5e5e5">
-          <td style="padding: 8px 8px 8px 0" th:text="${t.passengerName()}">
-            NGUYEN VAN AN
+          <td style="padding: 8px 8px 8px 0">
+            <div th:text="${t.passengerName()}">NGUYEN VAN AN</div>
+            <div
+              style="font-size: 12px; color: #555e67"
+              th:text="${t.idTypeLabel() + ': ' + t.idNumber()}"
+            >
+              CCCD: 079200012345
+            </div>
           </td>
           <td style="padding: 8px" th:text="${t.flightNumber()}">VN213</td>
           <td

@@ -25,6 +25,7 @@ class SettingsApiTest {
 		assertThat(settings.getInt(SettingKey.BOOKING_HOLD_MINUTES)).isEqualTo(15);
 		assertThat(settings.getInt(SettingKey.BOOKING_MIN_HOURS_BEFORE_DEPARTURE)).isEqualTo(3);
 		assertThat(settings.getInt(SettingKey.BOOKING_MAX_SEATED_PASSENGERS)).isEqualTo(9);
+		assertThat(settings.getInt(SettingKey.BOOKING_PASSENGER_OVERLAP_BUFFER_MINUTES)).isEqualTo(60);
 		assertThat(settings.getInt(SettingKey.PRICING_CHILD_PERCENT)).isEqualTo(90);
 		assertThat(settings.getInt(SettingKey.PRICING_INFANT_PERCENT)).isEqualTo(10);
 		assertThat(settings.getInt(SettingKey.AFTERSALES_MIN_HOURS_BEFORE_DEPARTURE)).isEqualTo(24);

@@ -60,12 +60,16 @@ public class QuoteService {
 
 	private final JdbcClient jdbc;
 
-	QuoteService(FlightApi flights, CatalogApi catalog, VoucherApi vouchers, SettingsApi settings, JdbcClient jdbc) {
+	private final PassengerOverlapGuard overlapGuard;
+
+	QuoteService(FlightApi flights, CatalogApi catalog, VoucherApi vouchers, SettingsApi settings, JdbcClient jdbc,
+			PassengerOverlapGuard overlapGuard) {
 		this.flights = flights;
 		this.catalog = catalog;
 		this.vouchers = vouchers;
 		this.settings = settings;
 		this.jdbc = jdbc;
+		this.overlapGuard = overlapGuard;
 	}
 
 	/**
@@ -94,6 +98,7 @@ public class QuoteService {
 			errors.throwIfAny(ErrorCode.PASSENGER_RULES_VIOLATED, PassengerRules.DETAIL);
 		}
 		errors.throwIfAny(ErrorCode.VALIDATION_FAILED, "Dữ liệu không hợp lệ");
+		overlapGuard.checkNewBooking(passengers, itineraries);
 
 		int childPercent = settings.getInt(SettingKey.PRICING_CHILD_PERCENT);
 		int infantPercent = settings.getInt(SettingKey.PRICING_INFANT_PERCENT);

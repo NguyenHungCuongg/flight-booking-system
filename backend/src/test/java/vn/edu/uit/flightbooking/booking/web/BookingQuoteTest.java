@@ -15,6 +15,7 @@ import java.time.LocalDate;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.atomic.AtomicLong;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -47,6 +48,8 @@ class BookingQuoteTest {
 	static final LocalDate CHILD_BORN = DAY.minusYears(5);
 
 	static final LocalDate INFANT_BORN = DAY.minusMonths(15);
+
+	private static final AtomicLong DOC_SEQ = new AtomicLong(1);
 
 	@Autowired
 	MockMvc mvc;
@@ -93,14 +96,23 @@ class BookingQuoteTest {
 		return Map.of("direction", direction, "flightIds", flightIds, "fareFamilyId", catalog.economyFare());
 	}
 
-	/** Khách tên NGUYEN VAN AN, không khai hộ chiếu; trả map sửa được để thêm trường. */
+	/** Khách tên NGUYEN VAN AN, có giấy tờ hợp lệ duy nhất; trả map sửa được để ghi đè trường. */
 	static Map<String, Object> passenger(String type, LocalDate dateOfBirth) {
+		long seq = DOC_SEQ.getAndIncrement();
 		Map<String, Object> p = new LinkedHashMap<>();
 		p.put("type", type);
 		p.put("lastName", "NGUYEN");
 		p.put("firstName", "VAN AN");
 		p.put("gender", "MALE");
 		p.put("dateOfBirth", dateOfBirth.toString());
+		if ("ADULT".equals(type)) {
+			p.put("idType", "CCCD");
+			p.put("idNumber", "%012d".formatted(79100000000L + seq));
+		}
+		else {
+			p.put("idType", "BIRTH_CERT");
+			p.put("idNumber", "KSQ%07d".formatted(seq));
+		}
 		return p;
 	}
 
@@ -164,19 +176,20 @@ class BookingQuoteTest {
 			.andExpect(jsonPath("$.errors[*].field", contains("passengers")));
 	}
 
-	/** BR-13: chặng quốc tế cần quốc tịch, số hộ chiếu, hộ chiếu còn hạn 6 tháng từ ngày bay chặng cuối. */
+	/** BR-13: chặng quốc tế cần hộ chiếu, quốc tịch, hộ chiếu còn hạn 6 tháng từ ngày bay chặng cuối. */
 	@Test
 	void internationalTripNeedsPassports() throws Exception {
 		List<Map<String, Object>> toSingapore = List.of(journey("OUTBOUND", international));
 
 		quote(Map.of("journeys", toSingapore)).andExpect(status().isBadRequest())
 			.andExpect(jsonPath("$.code").value("PASSENGER_RULES_VIOLATED"))
-			.andExpect(jsonPath("$.errors[*].field", contains("passengers[0].nationality",
-					"passengers[0].passportNumber", "passengers[0].passportExpiry")));
+			.andExpect(jsonPath("$.errors[*].field", contains("passengers[0].idType",
+					"passengers[0].nationality", "passengers[0].passportExpiry")));
 
 		Map<String, Object> traveller = passenger("ADULT", ADULT_BORN);
+		traveller.put("idType", "PASSPORT");
+		traveller.put("idNumber", "C1234567");
 		traveller.put("nationality", "VN");
-		traveller.put("passportNumber", "C1234567");
 		traveller.put("passportExpiry", DAY.plusMonths(6).toString());
 		quote(Map.of("journeys", toSingapore, "passengers", List.of(traveller))).andExpect(status().isOk())
 			.andExpect(jsonPath("$.totalAmount").value(1_000_000));
@@ -191,13 +204,13 @@ class BookingQuoteTest {
 			.andExpect(jsonPath("$.errors[*].field", contains("journeys[0].flightIds")));
 	}
 
-	/** BR-12, BR-14 và định dạng hộ chiếu: lỗi theo trường như ví dụ TDD §8.8, mọi trường sai trong một lần. */
+	/** BR-12, BR-14 và định dạng số giấy tờ: lỗi theo trường như ví dụ TDD §8.8, mọi trường sai trong một lần. */
 	@Test
 	void rejectsMalformedFieldsPerField() throws Exception {
 		Map<String, Object> sloppy = passenger("ADULT", ADULT_BORN);
 		sloppy.put("lastName", "Nguyễn");
 		sloppy.put("firstName", "VAN  AN");
-		sloppy.put("passportNumber", "c12");
+		sloppy.put("idNumber", "c12");
 
 		quote(Map.of("passengers", List.of(sloppy), "contact",
 				Map.of("name", "NGUYEN VAN AN", "email", "khong-phai-email", "phone", "09-01")))
@@ -205,7 +218,7 @@ class BookingQuoteTest {
 			.andExpect(jsonPath("$.code").value("VALIDATION_FAILED"))
 			.andExpect(jsonPath("$.errors[*].field",
 					containsInAnyOrder("passengers[0].lastName", "passengers[0].firstName",
-							"passengers[0].passportNumber", "contact.email", "contact.phone")));
+							"passengers[0].idNumber", "contact.email", "contact.phone")));
 	}
 
 	/** Chiều sai thứ tự, chuyến đã huỷ: lỗi của hành trình đi thẳng ra API (chi tiết ở FlightApiTest). */
@@ -372,20 +385,23 @@ class BookingQuoteTest {
 			.andExpect(jsonPath("$.errors[*].field", contains("baggage[0].direction", "baggage[0].baggageOptionId")));
 	}
 
-	/** Lỗi nhỏ 2 của Plan 10: ô hộ chiếu để trống gửi chuỗi rỗng; nội địa thì bỏ qua, quốc tế thì báo thiếu. */
+	/** Lỗi nhỏ 2 của Plan 10: ô định danh/quốc tịch gửi chuỗi rỗng được coi là thiếu và báo PASSENGER_RULES_VIOLATED. */
 	@Test
-	void blankPassportFieldsCountAsMissing() throws Exception {
+	void blankIdentityFieldsCountAsMissing() throws Exception {
 		Map<String, Object> blank = passenger("ADULT", ADULT_BORN);
+		blank.put("idType", "PASSPORT");
+		blank.put("idNumber", "  ");
 		blank.put("nationality", "");
-		blank.put("passportNumber", "  ");
 		blank.put("passportExpiry", null);
 
-		quote(Map.of("passengers", List.of(blank))).andExpect(status().isOk());
+		quote(Map.of("passengers", List.of(blank))).andExpect(status().isBadRequest())
+			.andExpect(jsonPath("$.code").value("PASSENGER_RULES_VIOLATED"))
+			.andExpect(jsonPath("$.errors[*].field", contains("passengers[0].idNumber")));
 		quote(Map.of("journeys", List.of(journey("OUTBOUND", international)), "passengers", List.of(blank)))
 			.andExpect(status().isBadRequest())
 			.andExpect(jsonPath("$.code").value("PASSENGER_RULES_VIOLATED"))
-			.andExpect(jsonPath("$.errors[*].field", contains("passengers[0].nationality",
-					"passengers[0].passportNumber", "passengers[0].passportExpiry")));
+			.andExpect(jsonPath("$.errors[*].field", contains("passengers[0].idNumber",
+					"passengers[0].nationality", "passengers[0].passportExpiry")));
 	}
 
 }

@@ -11,6 +11,7 @@ import java.time.LocalDate;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.atomic.AtomicLong;
 
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.simple.JdbcClient;
@@ -37,6 +38,8 @@ public final class TestBookings {
 	public static final LocalDate CHILD_BORN = DAY.minusYears(5);
 
 	public static final LocalDate INFANT_BORN = DAY.minusMonths(15);
+
+	private static final AtomicLong DOC_SEQ = new AtomicLong(1);
 
 	public record Trip(TestFlights.Catalog catalog, long firstLeg, long secondLeg, long back) {
 
@@ -88,14 +91,23 @@ public final class TestBookings {
 		return List.of(Map.of("fareFamilyId", catalog.economyFare(), "price", price));
 	}
 
-	/** Khách tên NGUYEN VAN AN, không khai hộ chiếu; trả map sửa được để thêm trường. */
+	/** Khách tên NGUYEN VAN AN, có giấy tờ hợp lệ duy nhất; trả map sửa được để ghi đè trường. */
 	public static Map<String, Object> passenger(String type, LocalDate dateOfBirth) {
+		long seq = DOC_SEQ.getAndIncrement();
 		Map<String, Object> p = new LinkedHashMap<>();
 		p.put("type", type);
 		p.put("lastName", "NGUYEN");
 		p.put("firstName", "VAN AN");
 		p.put("gender", "MALE");
 		p.put("dateOfBirth", dateOfBirth.toString());
+		if ("ADULT".equals(type)) {
+			p.put("idType", "CCCD");
+			p.put("idNumber", "%012d".formatted(79200000000L + seq));
+		}
+		else {
+			p.put("idType", "BIRTH_CERT");
+			p.put("idNumber", "KS%08d".formatted(seq));
+		}
 		return p;
 	}
 

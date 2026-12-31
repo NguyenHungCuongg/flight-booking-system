@@ -68,7 +68,7 @@ public class BookingQueries {
 	}
 
 	public record PassengerView(PassengerType type, String lastName, String firstName, Gender gender,
-			LocalDate dateOfBirth, String nationality, String passportNumber, LocalDate passportExpiry,
+			LocalDate dateOfBirth, DocumentType idType, String idNumber, String nationality, LocalDate passportExpiry,
 			List<TicketView> tickets) {
 	}
 
@@ -139,10 +139,10 @@ public class BookingQueries {
 	}
 
 	private record PassengerRow(long id, PassengerType type, String lastName, String firstName, Gender gender,
-			LocalDate dateOfBirth, String nationality, String passportNumber, LocalDate passportExpiry) {
+			LocalDate dateOfBirth, DocumentType idType, String idNumber, String nationality, LocalDate passportExpiry) {
 
 		PassengerView view(List<TicketView> tickets) {
-			return new PassengerView(type, lastName, firstName, gender, dateOfBirth, nationality, passportNumber,
+			return new PassengerView(type, lastName, firstName, gender, dateOfBirth, idType, idNumber, nationality,
 					passportExpiry, tickets);
 		}
 
@@ -213,7 +213,7 @@ public class BookingQueries {
 			""".formatted(CURRENT_SEGMENT);
 
 	private static final String PASSENGERS = """
-			SELECT id, type, last_name, first_name, gender, date_of_birth, nationality, passport_number,
+			SELECT id, type, last_name, first_name, gender, date_of_birth, id_type, id_number, nationality,
 			       passport_expiry
 			FROM passengers
 			WHERE booking_id = :id
@@ -476,8 +476,9 @@ public class BookingQueries {
 	private static PassengerRow passenger(ResultSet rs, int rowNum) throws SQLException {
 		return new PassengerRow(rs.getLong("id"), PassengerType.valueOf(rs.getString("type")),
 				rs.getString("last_name"), rs.getString("first_name"), Gender.valueOf(rs.getString("gender")),
-				rs.getObject("date_of_birth", LocalDate.class), rs.getString("nationality"),
-				rs.getString("passport_number"), rs.getObject("passport_expiry", LocalDate.class));
+				rs.getObject("date_of_birth", LocalDate.class), DocumentType.valueOf(rs.getString("id_type")),
+				rs.getString("id_number"), rs.getString("nationality"),
+				rs.getObject("passport_expiry", LocalDate.class));
 	}
 
 	/** Đổi {@code timestamptz} sang giờ địa phương của sân bay (TDD §5.1). */

@@ -72,10 +72,15 @@ class TicketEmailTest {
 		MimeMessage message = mail.sentTo(contact).getFirst();
 		String html = (String) message.getContent();
 		assertThat(message.getSubject()).isEqualTo("Vé điện tử SkyLine – mã đặt chỗ " + code);
+		List<String> idNumbers = jdbc.sql("SELECT id_number FROM passengers WHERE booking_id = ?")
+			.param(bookingId)
+			.query(String.class)
+			.list();
 		assertThat(html).contains(code, "NGUYEN VAN AN", "Q1100", "Q1200", "QHA", "QHB", "QHE", "3.322.000",
 				"06:00 " + DAY.format(DateTimeFormatter.ofPattern("dd/MM/yyyy")),
 				"http://localhost:3000/bookings/" + code);
 		assertThat(html).contains(numbers);
+		assertThat(html).contains(idNumbers);
 	}
 
 }

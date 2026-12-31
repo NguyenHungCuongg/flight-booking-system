@@ -163,8 +163,8 @@ class BaggageOptionControllerTest {
 				RETURNING id
 				""").params(bookingId, fareId).query(Long.class).single();
 		long passengerId = jdbc.sql("""
-				INSERT INTO passengers (booking_id, type, last_name, first_name, gender, date_of_birth)
-				VALUES (?, 'ADULT', 'NGUYEN', 'AN', 'MALE', DATE '1990-01-01')
+				INSERT INTO passengers (booking_id, type, last_name, first_name, gender, date_of_birth, id_type, id_number)
+				VALUES (?, 'ADULT', 'NGUYEN', 'AN', 'MALE', DATE '1990-01-01', 'CCCD', '079200000002')
 				RETURNING id
 				""").param(bookingId).query(Long.class).single();
 		jdbc.sql("""

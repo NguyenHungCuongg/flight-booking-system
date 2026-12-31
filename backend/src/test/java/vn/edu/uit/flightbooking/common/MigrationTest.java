@@ -33,8 +33,8 @@ class MigrationTest {
 	}
 
 	@Test
-	void seedsEightSystemSettings() {
-		assertThat(jdbc.sql("SELECT count(*) FROM system_settings").query(Long.class).single()).isEqualTo(8);
+	void seedsSystemSettings() {
+		assertThat(jdbc.sql("SELECT count(*) FROM system_settings").query(Long.class).single()).isEqualTo(9);
 	}
 
 	@Test
