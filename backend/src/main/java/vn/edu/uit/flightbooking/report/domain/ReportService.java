@@ -22,6 +22,57 @@ public class ReportService {
 		this.jdbc = jdbc;
 	}
 
+	public AgencyRevenueReport getAgencyRevenue(LocalDate from, LocalDate to, CashFlowGroupBy groupBy) {
+		ReportPeriod period = ReportPeriod.of(from, to);
+		String sql = """
+				SELECT date_trunc(cast(:unit as text), occurred_at AT TIME ZONE 'Asia/Ho_Chi_Minh')::date AS period,
+				       COALESCE(SUM(customer_net_amount), 0)    AS settled_gmv,
+				       COALESCE(SUM(commission_amount), 0)      AS commission,
+				       COALESCE(SUM(service_fee_amount), 0)     AS service_fee,
+				       COALESCE(SUM(agency_discount_amount), 0) AS agency_voucher_cost,
+				       COALESCE(SUM(agency_net_revenue), 0)     AS agency_net_revenue,
+				       COALESCE(SUM(airline_net_payable), 0)    AS airline_net_payable
+				FROM financial_entries
+				WHERE occurred_at >= :from AND occurred_at < :to
+				GROUP BY period
+				ORDER BY period ASC
+				""";
+		List<AgencyRevenueItem> items = jdbc.sql(sql)
+			.param("unit", groupBy.unit())
+			.param("from", period.from().atOffset(ZoneOffset.UTC))
+			.param("to", period.to().atOffset(ZoneOffset.UTC))
+			.query(ReportService::mapAgencyRevenue)
+			.list();
+		return AgencyRevenueReport.of(items);
+	}
+
+	public AirlineSettlementReport getAirlineSettlement(LocalDate from, LocalDate to) {
+		ReportPeriod period = ReportPeriod.of(from, to);
+		String sql = """
+				SELECT fe.airline_code                                    AS airline_code,
+				       a.name                                             AS airline_name,
+				       COUNT(DISTINCT fe.journey_id)                      AS journey_count,
+				       COALESCE(ROUND(AVG(j.commission_rate), 2), 0.00)   AS avg_commission_rate,
+				       COALESCE(SUM(fe.fare_amount + fe.baggage_amount), 0) AS fare_and_baggage,
+				       COALESCE(SUM(fe.airline_discount_amount), 0)       AS airline_voucher_cost,
+				       COALESCE(SUM(fe.fee_retained_amount), 0)           AS fee_retained,
+				       COALESCE(SUM(fe.commission_amount), 0)             AS commission_deducted,
+				       COALESCE(SUM(fe.airline_net_payable), 0)           AS net_payable
+				FROM financial_entries fe
+				JOIN airlines a         ON a.code = fe.airline_code
+				JOIN booking_journeys j ON j.id = fe.journey_id
+				WHERE fe.occurred_at >= :from AND fe.occurred_at < :to
+				GROUP BY fe.airline_code, a.name
+				ORDER BY net_payable DESC, fe.airline_code ASC
+				""";
+		List<AirlineSettlementItem> items = jdbc.sql(sql)
+			.param("from", period.from().atOffset(ZoneOffset.UTC))
+			.param("to", period.to().atOffset(ZoneOffset.UTC))
+			.query(ReportService::mapAirlineSettlement)
+			.list();
+		return AirlineSettlementReport.of(items);
+	}
+
 	public CashFlowReport getCashFlow(LocalDate from, LocalDate to, CashFlowGroupBy groupBy) {
 		ReportPeriod period = ReportPeriod.of(from, to);
 		String sql = """
@@ -112,6 +163,19 @@ public class ReportService {
 			.query(ReportService::mapLoadFactor)
 			.list();
 		return LoadFactorReport.of(items);
+	}
+
+	private static AgencyRevenueItem mapAgencyRevenue(ResultSet rs, int rowNum) throws SQLException {
+		return new AgencyRevenueItem(rs.getObject("period", LocalDate.class), rs.getLong("settled_gmv"),
+				rs.getLong("commission"), rs.getLong("service_fee"), rs.getLong("agency_voucher_cost"),
+				rs.getLong("agency_net_revenue"), rs.getLong("airline_net_payable"));
+	}
+
+	private static AirlineSettlementItem mapAirlineSettlement(ResultSet rs, int rowNum) throws SQLException {
+		return new AirlineSettlementItem(rs.getString("airline_code"), rs.getString("airline_name"),
+				rs.getLong("journey_count"), rs.getBigDecimal("avg_commission_rate"), rs.getLong("fare_and_baggage"),
+				rs.getLong("airline_voucher_cost"), rs.getLong("fee_retained"), rs.getLong("commission_deducted"),
+				rs.getLong("net_payable"));
 	}
 
 	private static CashFlowItem mapCashFlow(ResultSet rs, int rowNum) throws SQLException {

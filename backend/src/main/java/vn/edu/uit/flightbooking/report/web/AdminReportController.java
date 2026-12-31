@@ -10,6 +10,8 @@ import org.springframework.web.bind.annotation.RestController;
 
 import vn.edu.uit.flightbooking.common.PermissionCode;
 import vn.edu.uit.flightbooking.common.RequirePermission;
+import vn.edu.uit.flightbooking.report.domain.AgencyRevenueReport;
+import vn.edu.uit.flightbooking.report.domain.AirlineSettlementReport;
 import vn.edu.uit.flightbooking.report.domain.CashFlowGroupBy;
 import vn.edu.uit.flightbooking.report.domain.CashFlowReport;
 import vn.edu.uit.flightbooking.report.domain.LoadFactorReport;
@@ -29,6 +31,21 @@ class AdminReportController {
 
 	AdminReportController(ReportService reports) {
 		this.reports = reports;
+	}
+
+	@GetMapping("/agency-revenue")
+	AgencyRevenueReport agencyRevenue(
+			@RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate from,
+			@RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to,
+			@RequestParam CashFlowGroupBy groupBy) {
+		return reports.getAgencyRevenue(from, to, groupBy);
+	}
+
+	@GetMapping("/airline-settlement")
+	AirlineSettlementReport airlineSettlement(
+			@RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate from,
+			@RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to) {
+		return reports.getAirlineSettlement(from, to);
 	}
 
 	@GetMapping("/cash-flow")

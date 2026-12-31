@@ -5,21 +5,28 @@ import { AdminModal, AdminPage, ConfirmModal, tableBox, td, th } from "../admin-
 import { Field, FormSkeleton, Notice, SelectField, pillPrimary, pillLine, textLink } from "@/components/form";
 import { apiFetch, type ApiError, type Schemas } from "@/lib/api";
 import { vnd } from "@/app/flights/itineraries";
-import { errorText, VOUCHER_TYPE_LABEL } from "@/lib/admin";
+import { errorText, VOUCHER_FUNDING_LABEL, VOUCHER_TYPE_LABEL } from "@/lib/admin";
 import { dmy } from "@/lib/booking";
 import { useApi } from "@/lib/use-api";
 
 type Voucher = Schemas["VoucherResponse"];
+type Airline = Schemas["AirlineResponse"];
 
 export default function VoucherList() {
   const [version, setVersion] = useState(0);
   const vouchersRes = useApi<Voucher[]>("/admin/vouchers", version);
+  const airlinesRes = useApi<Airline[]>("/admin/airlines");
+  const airlines = airlinesRes && "data" in airlinesRes ? airlinesRes.data : [];
+  const airlineName = (code?: string) =>
+    code ? (airlines.find((a) => a.code === code)?.name ?? code) : "";
 
   const [modalState, setModalState] = useState<{
     mode: "create" | "edit";
     voucher?: Voucher;
   } | null>(null);
   const [discountType, setDiscountType] = useState<"PERCENT" | "FIXED">("PERCENT");
+  const [fundedBy, setFundedBy] = useState<"AGENCY" | "AIRLINE">("AGENCY");
+  const [airlineCode, setAirlineCode] = useState<string>("");
   const [deleteTarget, setDeleteTarget] = useState<Voucher | null>(null);
 
   const [actionError, setActionError] = useState<string | null>(null);
@@ -50,6 +57,11 @@ export default function VoucherList() {
     const validFrom = `${rawFrom}:00+07:00`;
     const validTo = `${rawTo}:00+07:00`;
     const active = fd.get("active") === "on";
+    const selectedAirline = (fd.get("airlineCode") as string)?.trim() || undefined;
+    if (fundedBy === "AIRLINE" && !selectedAirline) {
+      setActionError("Voucher do hãng tài trợ bắt buộc phải chọn hãng bay áp dụng.");
+      return;
+    }
 
     const payload: Schemas["VoucherFields"] = {
       code: code ?? "",
@@ -61,6 +73,8 @@ export default function VoucherList() {
       usageLimit,
       validFrom,
       validTo,
+      fundedBy,
+      airlineCode: selectedAirline,
       active,
     };
 
@@ -125,6 +139,8 @@ export default function VoucherList() {
           onClick={() => {
             setActionError(null);
             setDiscountType("PERCENT");
+            setFundedBy("AGENCY");
+            setAirlineCode("");
             setModalState({ mode: "create" });
           }}
           className={pillPrimary}
@@ -145,6 +161,8 @@ export default function VoucherList() {
             <thead>
               <tr>
                 <th className={th}>Mã voucher</th>
+                <th className={th}>Bên tài trợ</th>
+                <th className={th}>Phạm vi hãng</th>
                 <th className={th}>Mức giảm</th>
                 <th className={th}>Đơn tối thiểu</th>
                 <th className={th}>Giảm tối đa</th>
@@ -158,6 +176,14 @@ export default function VoucherList() {
               {vouchersRes.data.map((v) => (
                 <tr key={v.id}>
                   <td className={`${td} font-bold font-mono text-caption`}>{v.code}</td>
+                  <td className={td}>
+                    {VOUCHER_FUNDING_LABEL[v.fundedBy] ?? v.fundedBy}
+                  </td>
+                  <td className={td}>
+                    {v.airlineCode
+                      ? `${v.airlineCode} – ${airlineName(v.airlineCode)}`
+                      : "Toàn sàn"}
+                  </td>
                   <td className={td}>
                     {v.discountType === "PERCENT"
                       ? `${v.discountValue}%`
@@ -184,6 +210,8 @@ export default function VoucherList() {
                       onClick={() => {
                         setActionError(null);
                         setDiscountType(v.discountType);
+                        setFundedBy(v.fundedBy);
+                        setAirlineCode(v.airlineCode ?? "");
                         setModalState({ mode: "edit", voucher: v });
                       }}
                       className={textLink}
@@ -238,6 +266,47 @@ export default function VoucherList() {
             defaultValue={modalState?.voucher?.description ?? ""}
             placeholder="Giảm 10% cho đơn đầu tiên"
           />
+
+          <div className="grid grid-cols-2 gap-16">
+            <SelectField
+              label="Bên tài trợ khuyến mãi"
+              name="fundedBy"
+              required
+              value={fundedBy}
+              onChange={(e) => {
+                const next = e.target.value as "AGENCY" | "AIRLINE";
+                setFundedBy(next);
+              }}
+            >
+              <option value="AGENCY">{VOUCHER_FUNDING_LABEL.AGENCY}</option>
+              <option value="AIRLINE">{VOUCHER_FUNDING_LABEL.AIRLINE}</option>
+            </SelectField>
+            <SelectField
+              label="Phạm vi hãng bay"
+              name="airlineCode"
+              required={fundedBy === "AIRLINE"}
+              value={airlineCode}
+              onChange={(e) => setAirlineCode(e.target.value)}
+              hint={
+                fundedBy === "AIRLINE"
+                  ? "Bắt buộc chọn 1 hãng; chỉ giảm trên giá vé của hãng đó."
+                  : "Để trống nếu áp dụng cho mọi hãng."
+              }
+            >
+              {fundedBy === "AIRLINE" ? (
+                <option value="" disabled>
+                  Chọn hãng bay
+                </option>
+              ) : (
+                <option value="">Toàn sàn (mọi hãng)</option>
+              )}
+              {airlines.map((al) => (
+                <option key={al.code} value={al.code}>
+                  {al.code} – {al.name}
+                </option>
+              ))}
+            </SelectField>
+          </div>
 
           <div className="grid grid-cols-2 gap-16">
             <SelectField

@@ -48,6 +48,7 @@ export default function AirlineList() {
     const code = (formData.get("code") as string)?.toUpperCase().trim();
     const name = (formData.get("name") as string)?.trim();
     const ticketPrefix = (formData.get("ticketPrefix") as string)?.trim();
+    const commissionRate = Number(formData.get("commissionRate"));
     const active = formData.get("active") === "on";
 
     try {
@@ -58,6 +59,7 @@ export default function AirlineList() {
             code,
             name,
             ticketPrefix,
+            commissionRate,
             active: true,
           } satisfies Schemas["CreateAirlineRequest"],
         });
@@ -67,6 +69,7 @@ export default function AirlineList() {
           body: {
             name,
             ticketPrefix,
+            commissionRate,
             active,
           } satisfies Schemas["UpdateAirlineRequest"],
         });
@@ -142,6 +145,7 @@ export default function AirlineList() {
                 <th className={th}>Mã</th>
                 <th className={th}>Tên hãng</th>
                 <th className={th}>Mã vé</th>
+                <th className={th}>Hoa hồng (%)</th>
                 <th className={th}>Trạng thái</th>
                 <th className={th}>Cấu hình dịch vụ</th>
                 <th className={th}>Thao tác</th>
@@ -154,6 +158,9 @@ export default function AirlineList() {
                   <td className={td}>{al.name}</td>
                   <td className={`${td} font-mono font-bold`}>
                     {al.ticketPrefix}
+                  </td>
+                  <td className={`${td} font-mono font-bold`}>
+                    {al.commissionRate}%
                   </td>
                   <td className={td}>
                     {al.active ? (
@@ -238,6 +245,18 @@ export default function AirlineList() {
             required
             defaultValue={modalState?.airline?.name ?? ""}
             placeholder="Vietnam Airlines"
+          />
+          <Field
+            label="Tỷ lệ hoa hồng đại lý (%)"
+            name="commissionRate"
+            type="number"
+            step="0.01"
+            min={0}
+            max={50}
+            required
+            defaultValue={modalState?.airline?.commissionRate ?? 5}
+            hint="Hoa hồng hãng trả cho đại lý trên giá vé thực (0–50%)."
+            invalidMessage="Tỷ lệ hoa hồng từ 0 đến 50%, tối đa 2 chữ số thập phân."
           />
           {modalState?.mode === "edit" && (
             <label className="flex items-center gap-10 text-caption font-bold cursor-pointer">

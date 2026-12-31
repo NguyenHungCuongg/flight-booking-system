@@ -9,6 +9,11 @@ export const VOUCHER_TYPE_LABEL: Record<string, string> = {
   FIXED: "Số tiền cố định",
 };
 
+export const VOUCHER_FUNDING_LABEL: Record<string, string> = {
+  AGENCY: "Đại lý tài trợ",
+  AIRLINE: "Hãng bay tài trợ",
+};
+
 export const WEEKDAY_OPTIONS = [
   { day: 1, label: "Thứ 2" },
   { day: 2, label: "Thứ 3" },
@@ -70,6 +75,22 @@ export const SETTING_INFO: Record<string, SettingDefinition> = {
     min: 0,
     max: 100,
     description: "Giá vé em bé tính theo % giá người lớn.",
+  },
+  "pricing.service_fee_domestic": {
+    name: "Phí dịch vụ xuất vé (nội địa)",
+    unit: "VND",
+    min: 0,
+    max: 500_000,
+    description:
+      "Phí dịch vụ đại lý cho mỗi khách chiếm ghế mỗi chiều bay nội địa (em bé miễn phí).",
+  },
+  "pricing.service_fee_international": {
+    name: "Phí dịch vụ xuất vé (quốc tế)",
+    unit: "VND",
+    min: 0,
+    max: 1_000_000,
+    description:
+      "Phí dịch vụ đại lý cho mỗi khách chiếm ghế mỗi chiều bay quốc tế (em bé miễn phí).",
   },
   "aftersales.min_hours_before_departure": {
     name: "Hạn chót yêu cầu hoàn/đổi",

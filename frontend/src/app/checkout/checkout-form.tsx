@@ -82,7 +82,18 @@ function quoteRows(q: Quote, voucher: string) {
     }
     if (j.baggageTotal) rows.push([`${dir}, hành lý`, j.baggageTotal]);
   }
-  if (q.discountTotal) rows.push([`Giảm giá ${voucher}`, -q.discountTotal]);
+  if (q.serviceFeeTotal) {
+    rows.push(["Phí dịch vụ đại lý", q.serviceFeeTotal]);
+  }
+  if (q.discountTotal) {
+    const sponsor =
+      q.voucherFundedBy === "AIRLINE"
+        ? ` (hãng ${q.voucherAirlineCode ?? ""} tài trợ)`
+        : q.voucherFundedBy === "AGENCY"
+          ? " (đại lý tài trợ)"
+          : "";
+    rows.push([`Giảm giá ${voucher}${sponsor}`, -q.discountTotal]);
+  }
   return rows;
 }
 
@@ -648,8 +659,8 @@ export default function CheckoutForm({
                 total={estimate}
               />
               <p className="text-caption text-muted">
-                Tạm tính theo giá lúc tìm chuyến. Điền đủ thông tin hành khách
-                để xem giá cuối cùng, gồm hành lý và mã giảm giá.
+                Tạm tính theo giá vé lúc tìm chuyến. Điền đủ thông tin hành khách
+                để xem giá cuối cùng, gồm phí dịch vụ đại lý, hành lý và mã giảm giá.
               </p>
             </>
           )}

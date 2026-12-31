@@ -142,4 +142,99 @@ class ReportServiceTest {
 		assertThat(qcOnly.averageLoadFactorPercent()).isEqualTo(80.0);
 	}
 
+	@Test
+	void agencyRevenueAndAirlineSettlementReconcilePerPeriod() {
+		TestReports.insertAirline(jdbc, "QE", "Hãng E");
+		TestReports.insertAirline(jdbc, "QF", "Hãng F");
+		TestReports.insertAirport(jdbc, "QEE", "Sân bay EE", "Hà Nội");
+		TestReports.insertAirport(jdbc, "QFF", "Sân bay FF", "Đà Nẵng");
+		Instant dep = LocalDate.of(2026, 12, 1).atTime(8, 0).atZone(VIETNAM).toInstant();
+		long f1 = TestReports.insertFlight(jdbc, "QE101", "QE", "QEE", "QFF", dep, "SCHEDULED");
+		long f2 = TestReports.insertFlight(jdbc, "QF201", "QF", "QFF", "QEE", dep, "SCHEDULED");
+		long bookingId = TestReports.insertBooking(jdbc, "BKOTA1", 1_920_000);
+		long seg1 = TestReports.insertSegment(jdbc, bookingId, f1, "ACTIVE");
+		long seg2 = TestReports.insertSegment(jdbc, bookingId, f2, "ACTIVE");
+		long j1 = jdbc.sql("SELECT journey_id FROM booking_segments WHERE id = ?").param(seg1).query(Long.class).single();
+		long j2 = jdbc.sql("SELECT journey_id FROM booking_segments WHERE id = ?").param(seg2).query(Long.class).single();
+
+		Instant month1Time = LocalDate.of(2026, 10, 15).atTime(10, 0).atZone(VIETNAM).toInstant();
+		Instant month2Time = LocalDate.of(2026, 11, 5).atTime(14, 0).atZone(VIETNAM).toInstant();
+
+		// Tháng 10: xuất vé QE (agency voucher 80k) và QF (airline voucher 100k)
+		jdbc.sql("""
+				INSERT INTO financial_entries (
+				    booking_id, journey_id, airline_code, entry_type, occurred_at,
+				    customer_net_amount, fare_amount, baggage_amount, service_fee_amount,
+				    agency_discount_amount, airline_discount_amount, fee_retained_amount,
+				    commission_amount, agency_net_revenue, airline_net_payable
+				) VALUES
+				    (?, ?, 'QE', 'ISSUANCE', ?, 1170000, 1000000, 200000, 50000, 80000, 0, 0, 50000, 20000, 1150000),
+				    (?, ?, 'QF', 'ISSUANCE', ?,  750000,  800000,      0, 50000,     0, 100000, 0, 28000, 78000,  672000)
+				""")
+			.params(bookingId, j1, month1Time.atOffset(java.time.ZoneOffset.UTC),
+					bookingId, j2, month1Time.atOffset(java.time.ZoneOffset.UTC))
+			.update();
+
+		// Tháng 11: hoàn vé do khách trên QE (refund=820k, agency=+30k, airline=-850k)
+		jdbc.sql("""
+				INSERT INTO financial_entries (
+				    booking_id, journey_id, airline_code, entry_type, occurred_at,
+				    customer_net_amount, fare_amount, baggage_amount, service_fee_amount,
+				    agency_discount_amount, airline_discount_amount, fee_retained_amount,
+				    commission_amount, agency_net_revenue, airline_net_payable
+				) VALUES
+				    (?, ?, 'QE', 'REFUND_CUSTOMER', ?, -820000, -1000000, -200000, 0, -80000, 0, 300000, -50000, 30000, -850000)
+				""")
+			.params(bookingId, j1, month2Time.atOffset(java.time.ZoneOffset.UTC))
+			.update();
+
+		// Kiểm tra Tháng 10
+		LocalDate m1From = LocalDate.of(2026, 10, 1);
+		LocalDate m1To = LocalDate.of(2026, 10, 31);
+		AgencyRevenueReport m1Agency = reportService.getAgencyRevenue(m1From, m1To, CashFlowGroupBy.MONTH);
+		AirlineSettlementReport m1Airlines = reportService.getAirlineSettlement(m1From, m1To);
+
+		assertThat(m1Agency.totalSettledGmv()).isEqualTo(1_920_000);
+		assertThat(m1Agency.totalCommission()).isEqualTo(78_000);
+		assertThat(m1Agency.totalServiceFee()).isEqualTo(100_000);
+		assertThat(m1Agency.totalAgencyVoucherCost()).isEqualTo(80_000);
+		assertThat(m1Agency.totalAgencyNetRevenue()).isEqualTo(98_000);
+		assertThat(m1Agency.totalAirlinePayable()).isEqualTo(1_822_000);
+		assertThat(m1Agency.totalAgencyNetRevenue() + m1Agency.totalAirlinePayable())
+			.isEqualTo(m1Agency.totalSettledGmv());
+		assertThat(m1Airlines.totalNetPayable()).isEqualTo(m1Agency.totalAirlinePayable());
+
+		// Kiểm tra Tháng 11 (bút toán đảo ngược)
+		LocalDate m2From = LocalDate.of(2026, 11, 1);
+		LocalDate m2To = LocalDate.of(2026, 11, 30);
+		AgencyRevenueReport m2Agency = reportService.getAgencyRevenue(m2From, m2To, CashFlowGroupBy.MONTH);
+		AirlineSettlementReport m2Airlines = reportService.getAirlineSettlement(m2From, m2To);
+
+		assertThat(m2Agency.totalSettledGmv()).isEqualTo(-820_000);
+		assertThat(m2Agency.totalAgencyNetRevenue()).isEqualTo(30_000);
+		assertThat(m2Agency.totalAirlinePayable()).isEqualTo(-850_000);
+		assertThat(m2Agency.totalAgencyNetRevenue() + m2Agency.totalAirlinePayable())
+			.isEqualTo(m2Agency.totalSettledGmv());
+		assertThat(m2Airlines.totalNetPayable()).isEqualTo(m2Agency.totalAirlinePayable());
+	}
+
+	@Test
+	void invalidPaymentDoesNotPolluteAgencyRevenue() {
+		LocalDate day = LocalDate.of(2026, 9, 15);
+		Instant at = day.atTime(12, 0).atZone(VIETNAM).toInstant();
+		TestReports.insertPayment(jdbc, "CHARGE", "SUCCESS", 1_500_000, at);
+		TestReports.insertPayment(jdbc, "REFUND", "SUCCESS", 1_500_000, at.plusSeconds(60));
+
+		CashFlowReport cashFlow = reportService.getCashFlow(day, day, CashFlowGroupBy.DAY);
+		assertThat(cashFlow.totalCharged()).isEqualTo(1_500_000);
+		assertThat(cashFlow.totalRefunded()).isEqualTo(1_500_000);
+
+		AgencyRevenueReport agency = reportService.getAgencyRevenue(day, day, CashFlowGroupBy.DAY);
+		AirlineSettlementReport settlement = reportService.getAirlineSettlement(day, day);
+		assertThat(agency.items()).isEmpty();
+		assertThat(agency.totalSettledGmv()).isZero();
+		assertThat(settlement.items()).isEmpty();
+		assertThat(settlement.totalNetPayable()).isZero();
+	}
+
 }

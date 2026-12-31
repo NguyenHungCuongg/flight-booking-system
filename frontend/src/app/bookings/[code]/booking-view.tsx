@@ -75,9 +75,17 @@ export function BookingBody({
   const rows: [string, number][] = [["Giá vé", booking.fareTotal]];
   if (booking.baggageTotal)
     rows.push(["Hành lý mua thêm", booking.baggageTotal]);
+  if (booking.serviceFeeTotal)
+    rows.push(["Phí dịch vụ đại lý", booking.serviceFeeTotal]);
   if (booking.discountTotal) {
+    const sponsor =
+      booking.voucherFundedBy === "AIRLINE"
+        ? ` (hãng ${booking.voucherAirlineCode ?? ""} tài trợ)`
+        : booking.voucherFundedBy === "AGENCY"
+          ? " (đại lý tài trợ)"
+          : "";
     rows.push([
-      `Giảm giá ${booking.voucherCode ?? ""}`,
+      `Giảm giá ${booking.voucherCode ?? ""}${sponsor}`,
       -booking.discountTotal,
     ]);
   }

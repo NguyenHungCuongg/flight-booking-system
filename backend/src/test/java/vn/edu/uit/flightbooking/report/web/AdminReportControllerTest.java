@@ -25,6 +25,33 @@ class AdminReportControllerTest {
 	JdbcClient jdbc;
 
 	@Test
+	void adminCanQueryAgencyRevenueAndAirlineSettlementReports() throws Exception {
+		var admin = TestUsers.loggedIn(mvc, jdbc, Role.ADMIN);
+
+		mvc.perform(get("/api/admin/reports/agency-revenue")
+				.session(admin.session())
+				.param("from", "2026-10-01")
+				.param("to", "2026-10-31")
+				.param("groupBy", "MONTH"))
+			.andExpect(status().isOk())
+			.andExpect(jsonPath("$.items").isArray())
+			.andExpect(jsonPath("$.totalSettledGmv").isNumber())
+			.andExpect(jsonPath("$.totalCommission").isNumber())
+			.andExpect(jsonPath("$.totalServiceFee").isNumber())
+			.andExpect(jsonPath("$.totalAgencyVoucherCost").isNumber())
+			.andExpect(jsonPath("$.totalAgencyNetRevenue").isNumber())
+			.andExpect(jsonPath("$.totalAirlinePayable").isNumber());
+
+		mvc.perform(get("/api/admin/reports/airline-settlement")
+				.session(admin.session())
+				.param("from", "2026-10-01")
+				.param("to", "2026-10-31"))
+			.andExpect(status().isOk())
+			.andExpect(jsonPath("$.items").isArray())
+			.andExpect(jsonPath("$.totalNetPayable").isNumber());
+	}
+
+	@Test
 	void adminCanQueryCashFlowReport() throws Exception {
 		var admin = TestUsers.loggedIn(mvc, jdbc, Role.ADMIN);
 

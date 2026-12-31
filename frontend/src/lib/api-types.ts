@@ -1044,6 +1044,38 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/admin/reports/airline-settlement": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["airlineSettlement"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/reports/agency-revenue": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["agencyRevenue"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/admin/fare-families": {
         parameters: {
             query?: never;
@@ -1106,6 +1138,9 @@ export interface components {
             validTo: string;
             /** Format: int32 */
             usageLimit?: number;
+            /** @enum {string} */
+            fundedBy: "AGENCY" | "AIRLINE";
+            airlineCode?: string;
             active: boolean;
         };
         VoucherResponse: {
@@ -1129,6 +1164,9 @@ export interface components {
             usageLimit: number;
             /** Format: int32 */
             usedCount: number;
+            /** @enum {string} */
+            fundedBy: "AGENCY" | "AIRLINE";
+            airlineCode: string;
             active: boolean;
         };
         UpdateUserRequest: {
@@ -1328,12 +1366,14 @@ export interface components {
         UpdateAirlineRequest: {
             name: string;
             ticketPrefix: string;
+            commissionRate?: number;
             active: boolean;
         };
         AirlineResponse: {
             code: string;
             name: string;
             ticketPrefix: string;
+            commissionRate: number;
             active: boolean;
         };
         RefundAttempt: {
@@ -1443,7 +1483,11 @@ export interface components {
             /** Format: int64 */
             baggageTotal: number;
             /** Format: int64 */
+            serviceFeeTotal: number;
+            /** Format: int64 */
             discountTotal: number;
+            voucherFundedBy: string;
+            voucherAirlineCode: string;
             /** Format: int64 */
             totalAmount: number;
         };
@@ -1454,6 +1498,12 @@ export interface components {
             fareTotal: number;
             /** Format: int64 */
             baggageTotal: number;
+            /** Format: int64 */
+            serviceFeeTotal: number;
+            /** Format: int64 */
+            agencyDiscount: number;
+            /** Format: int64 */
+            airlineDiscount: number;
             /** Format: int64 */
             discount: number;
             passengerFares: components["schemas"]["PassengerFare"][];
@@ -1509,7 +1559,11 @@ export interface components {
             /** Format: int64 */
             baggageTotal: number;
             /** Format: int64 */
+            serviceFeeTotal: number;
+            /** Format: int64 */
             discountTotal: number;
+            voucherFundedBy: string;
+            voucherAirlineCode: string;
             /** Format: int64 */
             totalAmount: number;
         };
@@ -1594,6 +1648,7 @@ export interface components {
             code: string;
             name: string;
             ticketPrefix: string;
+            commissionRate?: number;
             active: boolean;
         };
         UpdateStatusRequest: {
@@ -1703,10 +1758,14 @@ export interface components {
             createdAt: string;
             contact: components["schemas"]["Contact"];
             voucherCode: string;
+            voucherFundedBy: string;
+            voucherAirlineCode: string;
             /** Format: int64 */
             fareTotal: number;
             /** Format: int64 */
             baggageTotal: number;
+            /** Format: int64 */
+            serviceFeeTotal: number;
             /** Format: int64 */
             discountTotal: number;
             /** Format: int64 */
@@ -1741,6 +1800,12 @@ export interface components {
             changeable: boolean;
             /** Format: int64 */
             changeFee: number;
+            /** Format: int64 */
+            serviceFeeTotal: number;
+            /** Format: int64 */
+            agencyDiscount: number;
+            /** Format: int64 */
+            airlineDiscount: number;
             /** Format: int64 */
             discount: number;
             segments: components["schemas"]["SegmentView"][];
@@ -1921,6 +1986,12 @@ export interface components {
             /** Format: int64 */
             refundAmount: number;
         };
+        PublicAirlineResponse: {
+            code: string;
+            name: string;
+            ticketPrefix: string;
+            active: boolean;
+        };
         PagedModelUserResponse: {
             content: components["schemas"]["UserResponse"][];
             page: components["schemas"]["PageMetadata"];
@@ -1996,6 +2067,69 @@ export interface components {
             totalRefunded: number;
             /** Format: int64 */
             netRevenue: number;
+        };
+        AirlineSettlementItem: {
+            airlineCode: string;
+            airlineName: string;
+            /** Format: int64 */
+            journeyCount: number;
+            avgCommissionRate: number;
+            /** Format: int64 */
+            fareAndBaggage: number;
+            /** Format: int64 */
+            airlineVoucherCost: number;
+            /** Format: int64 */
+            feeRetained: number;
+            /** Format: int64 */
+            commissionDeducted: number;
+            /** Format: int64 */
+            netPayable: number;
+        };
+        AirlineSettlementReport: {
+            items: components["schemas"]["AirlineSettlementItem"][];
+            /** Format: int64 */
+            totalJourneys: number;
+            /** Format: int64 */
+            totalFareAndBaggage: number;
+            /** Format: int64 */
+            totalAirlineVoucherCost: number;
+            /** Format: int64 */
+            totalFeeRetained: number;
+            /** Format: int64 */
+            totalCommissionDeducted: number;
+            /** Format: int64 */
+            totalNetPayable: number;
+        };
+        AgencyRevenueItem: {
+            /** Format: date */
+            period: string;
+            /** Format: int64 */
+            settledGmv: number;
+            /** Format: int64 */
+            commission: number;
+            /** Format: int64 */
+            serviceFee: number;
+            /** Format: int64 */
+            agencyVoucherCost: number;
+            /** Format: int64 */
+            agencyNetRevenue: number;
+            /** Format: int64 */
+            airlineNetPayable: number;
+        };
+        AgencyRevenueReport: {
+            items: components["schemas"]["AgencyRevenueItem"][];
+            /** Format: int64 */
+            totalSettledGmv: number;
+            /** Format: int64 */
+            totalCommission: number;
+            /** Format: int64 */
+            totalServiceFee: number;
+            /** Format: int64 */
+            totalAgencyVoucherCost: number;
+            /** Format: int64 */
+            totalAgencyNetRevenue: number;
+            /** Format: int64 */
+            totalAirlinePayable: number;
         };
         PermissionItem: {
             code: string;
@@ -3865,7 +3999,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "*/*": components["schemas"]["AirlineResponse"][];
+                    "*/*": components["schemas"]["PublicAirlineResponse"][];
                 };
             };
         };
@@ -4002,6 +4136,53 @@ export interface operations {
                 };
                 content: {
                     "*/*": components["schemas"]["CashFlowReport"];
+                };
+            };
+        };
+    };
+    airlineSettlement: {
+        parameters: {
+            query: {
+                from: string;
+                to: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["AirlineSettlementReport"];
+                };
+            };
+        };
+    };
+    agencyRevenue: {
+        parameters: {
+            query: {
+                from: string;
+                to: string;
+                groupBy: "DAY" | "MONTH" | "YEAR";
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["AgencyRevenueReport"];
                 };
             };
         };
