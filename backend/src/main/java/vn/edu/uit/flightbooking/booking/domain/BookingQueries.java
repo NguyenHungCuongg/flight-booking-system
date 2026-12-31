@@ -184,7 +184,13 @@ public class BookingQueries {
 
 	private static final String BOOKING = """
 			SELECT b.id, b.user_id, b.code, b.status, b.contact_name, b.contact_email, b.contact_phone,
-			       v.code AS voucher_code, v.funded_by AS voucher_funded_by, v.airline_code AS voucher_airline_code,
+			       v.code AS voucher_code,
+			       CASE
+			           WHEN EXISTS (SELECT 1 FROM booking_journeys j WHERE j.booking_id = b.id AND j.airline_discount_amount > 0) THEN 'AIRLINE'
+			           WHEN EXISTS (SELECT 1 FROM booking_journeys j WHERE j.booking_id = b.id AND j.agency_discount_amount > 0) THEN 'AGENCY'
+			           ELSE v.funded_by
+			       END AS voucher_funded_by,
+			       v.airline_code AS voucher_airline_code,
 			       b.fare_total, b.baggage_total, b.service_fee_total, b.discount_total, b.total_amount,
 			       b.hold_expires_at, b.issued_at, b.created_at
 			FROM bookings b

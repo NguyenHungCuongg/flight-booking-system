@@ -2,8 +2,10 @@ package vn.edu.uit.flightbooking.promotion.domain;
 
 import java.time.Instant;
 import java.util.List;
+import java.util.Objects;
 
 import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -23,9 +25,12 @@ public class VoucherService {
 
 	private final CatalogApi catalog;
 
-	VoucherService(VoucherRepository vouchers, CatalogApi catalog) {
+	private final JdbcClient jdbc;
+
+	VoucherService(VoucherRepository vouchers, CatalogApi catalog, JdbcClient jdbc) {
 		this.vouchers = vouchers;
 		this.catalog = catalog;
+		this.jdbc = jdbc;
 	}
 
 	/** Màn hình A-07: mọi voucher, mới tạo xếp trước, kèm số lượt đã dùng. */
@@ -56,6 +61,22 @@ public class VoucherService {
 		if (fields.usageLimit() != null && fields.usageLimit() < voucher.getUsedCount()) {
 			throw BusinessException.invalidField("usageLimit",
 					"Không được nhỏ hơn số lượt đã dùng (" + voucher.getUsedCount() + ")");
+		}
+		String nextAirline = normalizeAirline(fields.airlineCode());
+		boolean referenced = voucher.getUsedCount() > 0 || jdbc
+			.sql("SELECT EXISTS (SELECT 1 FROM bookings WHERE voucher_id = ?)")
+			.param(id)
+			.query(Boolean.class)
+			.single();
+		if (referenced) {
+			if (voucher.getFundedBy() != fields.fundedBy()) {
+				throw BusinessException.invalidField("fundedBy",
+						"Không đổi được bên tài trợ của voucher đã có đặt chỗ sử dụng");
+			}
+			if (!Objects.equals(voucher.getAirlineCode(), nextAirline)) {
+				throw BusinessException.invalidField("airlineCode",
+						"Không đổi được phạm vi hãng bay của voucher đã có đặt chỗ sử dụng");
+			}
 		}
 		apply(voucher, fields);
 		return voucher;
@@ -89,8 +110,7 @@ public class VoucherService {
 		if (!to.isAfter(from)) {
 			throw BusinessException.invalidField("validTo", "Thời điểm kết thúc phải sau thời điểm bắt đầu");
 		}
-		String airlineCode = fields.airlineCode() != null && !fields.airlineCode().isBlank()
-				? fields.airlineCode().strip() : null;
+		String airlineCode = normalizeAirline(fields.airlineCode());
 		if (fields.fundedBy() == VoucherFunding.AIRLINE && airlineCode == null) {
 			throw BusinessException.invalidField("airlineCode", "Voucher do hãng tài trợ phải gắn với một hãng bay");
 		}
@@ -108,6 +128,10 @@ public class VoucherService {
 		voucher.setFundedBy(fields.fundedBy());
 		voucher.setAirlineCode(airlineCode);
 		voucher.setActive(fields.active());
+	}
+
+	private static String normalizeAirline(String airlineCode) {
+		return airlineCode != null && !airlineCode.isBlank() ? airlineCode.strip() : null;
 	}
 
 }

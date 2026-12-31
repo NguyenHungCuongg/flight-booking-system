@@ -98,10 +98,20 @@ public class FinancialLedger {
 		}
 	}
 
-	/** Ghi bút toán {@code RESCHEDULE} khi đổi chuyến hoàn tất (spec §3.3 mục 2). */
+	private boolean hasIssuance(long journeyId) {
+		return jdbc.sql("SELECT EXISTS (SELECT 1 FROM financial_entries WHERE journey_id = ? AND entry_type = 'ISSUANCE')")
+			.param(journeyId)
+			.query(Boolean.class)
+			.single();
+	}
+
+	/** Ghi bút toán {@code RESCHEDULE} khi đổi chuyến hoàn tất (spec §3.3 mục 2). Bỏ qua nếu chưa có {@code ISSUANCE}. */
 	@Transactional(propagation = Propagation.MANDATORY)
 	public void recordReschedule(long bookingId, long journeyId, long oldFareTotal, long newFareTotal,
 			long changeFeeTotal, long amountDue, Instant occurredAt) {
+		if (!hasIssuance(journeyId)) {
+			return;
+		}
 		RescheduleJourney j = jdbc.sql("SELECT airline_code, commission_rate FROM booking_journeys WHERE id = ?")
 			.param(journeyId)
 			.query((rs, n) -> new RescheduleJourney(rs.getString("airline_code"), rs.getBigDecimal("commission_rate")))
@@ -122,6 +132,9 @@ public class FinancialLedger {
 	@Transactional(propagation = Propagation.MANDATORY)
 	public void recordRefund(long bookingId, long journeyId, String source, long activeFareTotal, long baseAmount,
 			long feeAmount, long refundAmount, Instant occurredAt) {
+		if (!hasIssuance(journeyId)) {
+			return;
+		}
 		JourneySnapshot j = jdbc.sql("""
 				SELECT j.airline_code, j.service_fee_total, j.agency_discount_amount, j.airline_discount_amount,
 				       COALESCE((SELECT SUM(bb.price) FROM booking_baggage bb WHERE bb.journey_id = j.id), 0) AS baggage

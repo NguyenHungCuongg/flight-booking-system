@@ -129,8 +129,9 @@ export default function RefundView() {
                 totalLabel="Số tiền được hoàn"
               />
               <p className="text-caption text-muted">
-                Số tiền được chốt lúc gửi yêu cầu. Mã giảm giá đã dùng không
-                được trả lại.
+                Số tiền được chốt lúc gửi yêu cầu. Giá trị chiều không gồm phí
+                dịch vụ đại lý (chỉ hoàn khi hãng huỷ chuyến); mã giảm giá đã
+                dùng không được trả lại.
               </p>
             </Section>
 

@@ -32,7 +32,7 @@ Bảng dưới là ví dụ minh hoạ; điều kiện thực tế hiển thị 
 
 ## Số tiền được hoàn
 
-- **Giá trị chiều** = tổng giá vé của chiều + hành lý mua thêm của chiều − phần giảm giá của mã giảm giá được chia cho chiều. Nếu kết quả âm thì tính là 0. Phí đổi chuyến đã trả trước đó không tính vào giá trị chiều.
+- **Giá trị chiều** = tổng giá vé của chiều + hành lý mua thêm của chiều − phần giảm giá của mã giảm giá được chia cho chiều. Nếu kết quả âm thì tính là 0. Phí dịch vụ đại lý và phí đổi chuyến đã trả trước đó không tính vào giá trị chiều khi bạn tự yêu cầu hoàn.
 - **Số tiền được hoàn** = giá trị chiều − phí hoàn, không nhỏ hơn 0.
 - Số tiền được chốt tại thời điểm bạn gửi yêu cầu, và hiển thị trước để bạn xem trước khi gửi.
 - Lượt dùng mã giảm giá không được trả lại khi hoàn vé.
@@ -51,7 +51,7 @@ Nếu VNPay gặp lỗi khi hoàn, nhân viên sẽ thử lại phần còn thi�
 
 SkyLine tự tạo yêu cầu hoàn, **không thu phí** và **không từ chối**, trong hai trường hợp:
 
-- **Hãng huỷ chuyến:** hoàn 100% giá trị chiều có chuyến bị huỷ. Nếu chiều đó đang có yêu cầu hoàn của bạn chờ xử lý, yêu cầu được tính lại theo cách này.
+- **Hãng huỷ chuyến:** hoàn 100% số tiền khách đã trả cho chiều có chuyến bị huỷ (bao gồm cả phí dịch vụ đại lý). Nếu chiều đó đang có yêu cầu hoàn của bạn chờ xử lý, yêu cầu được tính lại theo cách này.
 - **Thanh toán trễ hoặc trùng:** tiền đến khi đặt chỗ đã hết hạn, đã huỷ, hoặc đã được thanh toán. SkyLine hoàn lại toàn bộ số tiền của lần thanh toán đó. Đặt chỗ không đổi trạng thái.
 
 Hai trường hợp này không phụ thuộc vào điều kiện gói giá hay thời hạn {{aftersales.min_hours_before_departure}} giờ.

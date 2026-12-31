@@ -313,4 +313,24 @@ class OtaAccountingInvariantTest {
 		assertThat(t.agencyNet() + t.airlineNet()).isEqualTo(t.customerNet());
 	}
 
+	/** Fix #1: Booking đã xuất vé trước khi có V5 (chưa có bút toán ISSUANCE) không được ghi bút toán đảo ngược lẻ. */
+	@Test
+	void legacyBookingWithoutIssuanceLedgerSkipsRefundEntry() throws Exception {
+		String req = bookingJson(List.of(oneWay(q1Flight, catalog.economyFare())), null, null);
+		String code = TestRefunds.issued(mvc, jdbc, vnpay, customer, req);
+		long bId = bookingId(jdbc, code);
+
+		// Giả lập booking xuất vé trước V5: chưa có dòng ISSUANCE trong financial_entries
+		jdbc.sql("DELETE FROM financial_entries WHERE booking_id = ?").param(bId).update();
+
+		long refundId = TestRefunds.requestId(mvc, customer.session(), code, "OUTBOUND", "Hoàn vé cũ");
+		approveRefund(refundId);
+
+		long entryCount = jdbc.sql("SELECT count(*) FROM financial_entries WHERE booking_id = ?")
+			.param(bId)
+			.query(Long.class)
+			.single();
+		assertThat(entryCount).isZero();
+	}
+
 }

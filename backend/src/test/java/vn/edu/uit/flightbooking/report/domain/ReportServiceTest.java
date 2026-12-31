@@ -237,4 +237,51 @@ class ReportServiceTest {
 		assertThat(settlement.totalNetPayable()).isZero();
 	}
 
+	/** Fix #3: Hoa hồng bình quân trên báo cáo Đối soát hãng bay tính theo từng chiều phân biệt, không bị nhân trọng số theo số bút toán. */
+	@Test
+	void airlineSettlementAvgCommissionRateWeightsEachDistinctJourneyOnce() {
+		TestReports.insertAirline(jdbc, "QG", "Hãng G");
+		TestReports.insertAirport(jdbc, "QGG", "Sân bay GG", "Hà Nội");
+		TestReports.insertAirport(jdbc, "QHH", "Sân bay HH", "Cần Thơ");
+		Instant dep = LocalDate.of(2026, 12, 10).atTime(8, 0).atZone(VIETNAM).toInstant();
+		long f1 = TestReports.insertFlight(jdbc, "QG101", "QG", "QGG", "QHH", dep, "SCHEDULED");
+		long f2 = TestReports.insertFlight(jdbc, "QG102", "QG", "QHH", "QGG", dep.plusSeconds(14400), "SCHEDULED");
+		long bookingId = TestReports.insertBooking(jdbc, "BKAVG1", 2_000_000);
+		long seg1 = TestReports.insertSegment(jdbc, bookingId, f1, "ACTIVE");
+		long seg2 = TestReports.insertSegment(jdbc, bookingId, f2, "ACTIVE");
+		long j1 = jdbc.sql("SELECT journey_id FROM booking_segments WHERE id = ?").param(seg1).query(Long.class).single();
+		long j2 = jdbc.sql("SELECT journey_id FROM booking_segments WHERE id = ?").param(seg2).query(Long.class).single();
+
+		// Chiều 1: hoa hồng 4.00% (có cả ISSUANCE và REFUND_CUSTOMER → 2 dòng trong financial_entries)
+		// Chiều 2: hoa hồng 8.00% (chỉ có ISSUANCE → 1 dòng)
+		// Trung bình đúng theo chiều phân biệt phải là (4.00 + 8.00) / 2 = 6.00%, KHÔNG phải (4 + 4 + 8) / 3 = 5.33%
+		jdbc.sql("UPDATE booking_journeys SET commission_rate = 4.00 WHERE id = ?").param(j1).update();
+		jdbc.sql("UPDATE booking_journeys SET commission_rate = 8.00 WHERE id = ?").param(j2).update();
+
+		Instant t1 = LocalDate.of(2026, 10, 20).atTime(9, 0).atZone(VIETNAM).toInstant();
+		Instant t2 = LocalDate.of(2026, 10, 21).atTime(9, 0).atZone(VIETNAM).toInstant();
+		jdbc.sql("""
+				INSERT INTO financial_entries (
+				    booking_id, journey_id, airline_code, entry_type, occurred_at,
+				    customer_net_amount, fare_amount, baggage_amount, service_fee_amount,
+				    agency_discount_amount, airline_discount_amount, fee_retained_amount,
+				    commission_amount, agency_net_revenue, airline_net_payable
+				) VALUES
+				    (?, ?, 'QG', 'ISSUANCE',        ?, 1050000, 1000000, 0, 50000, 0, 0, 0,  40000,  90000,  960000),
+				    (?, ?, 'QG', 'REFUND_CUSTOMER', ?, -700000, -1000000, 0,    0, 0, 0, 300000, -40000, -40000, -660000),
+				    (?, ?, 'QG', 'ISSUANCE',        ?, 1050000, 1000000, 0, 50000, 0, 0, 0,  80000, 130000,  920000)
+				""")
+			.params(bookingId, j1, t1.atOffset(java.time.ZoneOffset.UTC),
+					bookingId, j1, t2.atOffset(java.time.ZoneOffset.UTC),
+					bookingId, j2, t1.atOffset(java.time.ZoneOffset.UTC))
+			.update();
+
+		AirlineSettlementReport report = reportService.getAirlineSettlement(LocalDate.of(2026, 10, 1),
+				LocalDate.of(2026, 10, 31));
+		AirlineSettlementItem qg = report.items().stream().filter(i -> i.airlineCode().equals("QG")).findFirst()
+			.orElseThrow();
+		assertThat(qg.journeyCount()).isEqualTo(2);
+		assertThat(qg.avgCommissionRate()).isEqualByComparingTo("6.00");
+	}
+
 }

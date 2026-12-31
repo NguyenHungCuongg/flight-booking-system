@@ -49,21 +49,33 @@ public class ReportService {
 	public AirlineSettlementReport getAirlineSettlement(LocalDate from, LocalDate to) {
 		ReportPeriod period = ReportPeriod.of(from, to);
 		String sql = """
-				SELECT fe.airline_code                                    AS airline_code,
-				       a.name                                             AS airline_name,
-				       COUNT(DISTINCT fe.journey_id)                      AS journey_count,
-				       COALESCE(ROUND(AVG(j.commission_rate), 2), 0.00)   AS avg_commission_rate,
-				       COALESCE(SUM(fe.fare_amount + fe.baggage_amount), 0) AS fare_and_baggage,
-				       COALESCE(SUM(fe.airline_discount_amount), 0)       AS airline_voucher_cost,
-				       COALESCE(SUM(fe.fee_retained_amount), 0)           AS fee_retained,
-				       COALESCE(SUM(fe.commission_amount), 0)             AS commission_deducted,
-				       COALESCE(SUM(fe.airline_net_payable), 0)           AS net_payable
-				FROM financial_entries fe
-				JOIN airlines a         ON a.code = fe.airline_code
-				JOIN booking_journeys j ON j.id = fe.journey_id
-				WHERE fe.occurred_at >= :from AND fe.occurred_at < :to
-				GROUP BY fe.airline_code, a.name
-				ORDER BY net_payable DESC, fe.airline_code ASC
+				WITH per_journey AS (
+				    SELECT fe.airline_code,
+				           fe.journey_id,
+				           j.commission_rate,
+				           COALESCE(SUM(fe.fare_amount + fe.baggage_amount), 0) AS fare_and_baggage,
+				           COALESCE(SUM(fe.airline_discount_amount), 0)         AS airline_voucher_cost,
+				           COALESCE(SUM(fe.fee_retained_amount), 0)             AS fee_retained,
+				           COALESCE(SUM(fe.commission_amount), 0)               AS commission_deducted,
+				           COALESCE(SUM(fe.airline_net_payable), 0)             AS net_payable
+				    FROM financial_entries fe
+				    JOIN booking_journeys j ON j.id = fe.journey_id
+				    WHERE fe.occurred_at >= :from AND fe.occurred_at < :to
+				    GROUP BY fe.airline_code, fe.journey_id, j.commission_rate
+				)
+				SELECT pj.airline_code                                  AS airline_code,
+				       a.name                                           AS airline_name,
+				       COUNT(*)                                         AS journey_count,
+				       COALESCE(ROUND(AVG(pj.commission_rate), 2), 0.00) AS avg_commission_rate,
+				       COALESCE(SUM(pj.fare_and_baggage), 0)            AS fare_and_baggage,
+				       COALESCE(SUM(pj.airline_voucher_cost), 0)        AS airline_voucher_cost,
+				       COALESCE(SUM(pj.fee_retained), 0)                AS fee_retained,
+				       COALESCE(SUM(pj.commission_deducted), 0)         AS commission_deducted,
+				       COALESCE(SUM(pj.net_payable), 0)                 AS net_payable
+				FROM per_journey pj
+				JOIN airlines a ON a.code = pj.airline_code
+				GROUP BY pj.airline_code, a.name
+				ORDER BY net_payable DESC, pj.airline_code ASC
 				""";
 		List<AirlineSettlementItem> items = jdbc.sql(sql)
 			.param("from", period.from().atOffset(ZoneOffset.UTC))

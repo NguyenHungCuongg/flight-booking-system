@@ -281,6 +281,32 @@ class AdminVoucherControllerTest {
 			.andExpect(jsonPath("$.airlineCode").value("QA"));
 	}
 
+	/** Fix #2: Voucher đã có đặt chỗ sử dụng không được đổi bên tài trợ hoặc phạm vi hãng. */
+	@Test
+	void usedVoucherCannotChangeFundedByOrAirlineCode() throws Exception {
+		jdbc.sql("INSERT INTO airlines (code, name, ticket_prefix) VALUES ('QB', 'Hãng B', '891')").update();
+		long voucherId = TestVouchers.insert(jdbc, "QVLOCKFUND", Map.of("funded_by", "AGENCY"));
+		long userId = TestUsers.create(jdbc, Role.CUSTOMER, TestUsers.randomEmail());
+		jdbc.sql("""
+				INSERT INTO bookings (code, user_id, status, contact_name, contact_email, contact_phone, voucher_id,
+				                      fare_total, baggage_total, discount_total, total_amount, hold_expires_at)
+				VALUES ('VVVVVW', ?, 'ISSUED', 'KHACH', 'k@test.local', '0900000000', ?,
+				        1000000, 0, 100000, 900000, now())
+				""").params(userId, voucherId).update();
+
+		update(voucherId, json("code", "QVLOCKFUND", "fundedBy", "AIRLINE", "airlineCode", "QB"))
+			.andExpect(status().isBadRequest())
+			.andExpect(jsonPath("$.errors[0].field").value("fundedBy"));
+
+		update(voucherId, json("code", "QVLOCKFUND", "fundedBy", "AGENCY", "airlineCode", "QB"))
+			.andExpect(status().isBadRequest())
+			.andExpect(jsonPath("$.errors[0].field").value("airlineCode"));
+
+		update(voucherId, json("code", "QVLOCKFUND", "fundedBy", "AGENCY", "airlineCode", null, "description", "Sửa mô tả"))
+			.andExpect(status().isOk())
+			.andExpect(jsonPath("$.description").value("Sửa mô tả"));
+	}
+
 	@Test
 	void endpointsRequireAdmin() throws Exception {
 		MockHttpSession staff = TestUsers.loggedIn(mvc, jdbc, Role.STAFF).session();
