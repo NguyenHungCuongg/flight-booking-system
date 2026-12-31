@@ -3,7 +3,7 @@
 |               |                                                                            |
 | ------------- | -------------------------------------------------------------------------- |
 | Ngày          | 2026-12-30                                                                 |
-| Trạng thái    | Đang thực hiện — đã xong Phase 1–2/5 (Dynamic RBAC & Hạng ghế/Gói giá động) |
+| Trạng thái    | Đang thực hiện — đã xong Phase 1–3/5 (Dynamic RBAC, Hạng ghế/Gói giá động & Định danh/Chặn trùng lịch bay) |
 | Phạm vi       | Ứng dụng web (`backend/`, `frontend/`, tài liệu kỹ thuật `docs/`, bộ test) |
 | Ngoài phạm vi | Trợ lý AI (`agent/`), cuốn báo cáo (`report/`)                             |
 

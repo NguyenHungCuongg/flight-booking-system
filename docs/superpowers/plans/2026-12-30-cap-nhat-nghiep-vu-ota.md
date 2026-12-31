@@ -253,7 +253,7 @@
 
 ---
 
-## Phase 3: Định danh hành khách & Chặn trùng lịch bay
+## Phase 3: Định danh hành khách & Chặn trùng lịch bay *(Hoàn thành)*
 
 ### Task 5: Backend Passenger Identity (`V4`), Overlap Detection + Advisory Lock & Reschedule Check
 
@@ -279,7 +279,7 @@
   - `ErrorCode.PASSENGER_SCHEDULE_CONFLICT` (`409`)
   - `BookingApi.checkPassengerOverlapForReschedule(long bookingId, long excludeJourneyId, List<TimeWindow> newSegments)`
 
-- [ ] **Step 1: Write failing unit & integration tests (`PassengerRulesTest.java`, `BookingOverlapTest.java`)**
+- [x] **Step 1: Write failing unit & integration tests (`PassengerRulesTest.java`, `BookingOverlapTest.java`)**
   Assert:
   1. Domestic `ADULT` without `CCCD`/`PASSPORT` or `CCCD` not 12 digits → `PASSENGER_RULES_VIOLATED`; domestic `CHILD`/`INFANT` with `BIRTH_CERT` succeeds; international requires `PASSPORT` + `nationality` + `passportExpiry >= lastDeparture + 6 months`.
   2. `normalizesWhitespaceAndCaseOnIdNumber` *(Review Focus #3)*: `" 0792 0001 2345 "` and `"079200012345"` (and `"b1234567"` / `"B1234567"`) are rejected as duplicates in same booking AND trigger `PASSENGER_SCHEDULE_CONFLICT` across bookings.
@@ -288,21 +288,21 @@
   5. `concurrentHoldForSamePassengerAllowsOnlyOne`: Two threads simultaneously hold overlapping flights for same CCCD using `CountDownLatch` → exactly 1 succeeds and 1 receives `PASSENGER_SCHEDULE_CONFLICT`.
   6. `rescheduleBlocksConflictWithOtherBookingButNotOwnOldSegment`: Rescheduling journey to time overlapping another booking of same passenger returns `PASSENGER_SCHEDULE_CONFLICT`; rescheduling to time overlapping only its own old segment succeeds.
 
-- [ ] **Step 2: Run tests to verify failure**
+- [x] **Step 2: Run tests to verify failure**
   Run: `cd backend; ./mvnw test -Dtest=PassengerRulesTest,BookingOverlapTest`
   Expected: FAIL.
 
-- [ ] **Step 3: Write `V4__passenger_identity_and_overlap.sql`**
+- [x] **Step 3: Write `V4__passenger_identity_and_overlap.sql`**
   Add `passengers.id_type`, `passengers.id_number`, backfill existing rows (`passport_number IS NOT NULL` → `'PASSPORT'`, else `'CCCD'` + deterministic 12-digit placeholder), set `NOT NULL`, add `CHECK` constraints, drop `passengers.passport_number`, create `ix_passengers_identity ON passengers (id_type, id_number)`, and insert `booking.passenger_overlap_buffer_minutes = '60'` into `system_settings`.
 
-- [ ] **Step 4: Implement `DocumentType`, updated `PassengerRules`, and `PassengerOverlapGuard`**
+- [x] **Step 4: Implement `DocumentType`, updated `PassengerRules`, and `PassengerOverlapGuard`**
   Normalize `idNumber` by removing all whitespace and uppercasing. In `PassengerOverlapGuard`: sort distinct `(idType, idNumber)` keys ascending, acquire `SELECT pg_advisory_xact_lock(hashtextextended(:key, 0))` for each key (on write paths: hold & reschedule), then query active/pending segments of `PENDING_PAYMENT`/`ISSUED` bookings (excluding `excludeJourneyId` when rescheduling) checking `dep_a < arr_b + buffer AND dep_b < arr_a + buffer`, also checking outbound vs return buffer within a round-trip booking.
 
-- [ ] **Step 5: Wire `PassengerOverlapGuard` into `QuoteService`, `BookingService`, and `CustomerReschedules`, and update manifest & ticket email**
-- [ ] **Step 6: Run full backend verification**
+- [x] **Step 5: Wire `PassengerOverlapGuard` into `QuoteService`, `BookingService`, and `CustomerReschedules`, and update manifest & ticket email**
+- [x] **Step 6: Run full backend verification**
   Run: `cd backend; ./mvnw verify`
   Expected: PASS.
-- [ ] **Step 7: Commit**
+- [x] **Step 7: Commit**
   ```bash
   git add backend/
   git commit -m "feat(booking): require passenger identity documents and enforce flight overlap guard"
@@ -323,14 +323,14 @@
 **Interfaces:**
 - Consumes: Task 5 `BookingRequest` (`idType`, `idNumber`), `BookingDetail`, `Manifest`, `PASSENGER_SCHEDULE_CONFLICT`
 
-- [ ] **Step 1: Regenerate OpenAPI types (`npm run gen:api`)**
-- [ ] **Step 2: Update `/checkout` form (`checkout-form.tsx` & `booking-request.ts`)**
+- [x] **Step 1: Regenerate OpenAPI types (`npm run gen:api`)**
+- [x] **Step 2: Update `/checkout` form (`checkout-form.tsx` & `booking-request.ts`)**
   For every passenger, render `Loại giấy tờ` (`CCCD` / `Hộ chiếu` for `ADULT`; `Giấy khai sinh` / `CCCD` / `Hộ chiếu` for `CHILD`/`INFANT`; locked to `Hộ chiếu` on international trips) and `Số giấy tờ` (auto-strip spaces & uppercase on submit). Show clear field/banner errors including `PASSENGER_SCHEDULE_CONFLICT`.
-- [ ] **Step 3: Show passenger `idType` & `idNumber` in `/bookings/[code]/booking-body.tsx` and `/staff/flights/[id]/passengers/manifest-view.tsx` (and CSV export)**
-- [ ] **Step 4: Run frontend lint & build**
+- [x] **Step 3: Show passenger `idType` & `idNumber` in `/bookings/[code]/booking-body.tsx` and `/staff/flights/[id]/passengers/manifest-view.tsx` (and CSV export)**
+- [x] **Step 4: Run frontend lint & build**
   Run: `cd frontend; npm run lint; npm run build`
   Expected: PASS.
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
   ```bash
   git add frontend/
   git commit -m "feat(ui): add passenger identity document fields and display across checkout, booking and manifest"
