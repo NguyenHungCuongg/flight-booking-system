@@ -75,7 +75,7 @@ public record BookingRequest(@NotNull @Size(max = 10) List<@NotNull @Valid Journ
 		if (value == null) {
 			return null;
 		}
-		String compact = value.replaceAll("\\s+", "");
+		String compact = value.replaceAll("[\\s\\p{Z}]+", "");
 		return compact.isEmpty() ? null : compact.toUpperCase(Locale.ROOT);
 	}
 

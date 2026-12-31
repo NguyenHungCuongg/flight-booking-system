@@ -154,4 +154,12 @@ class PassengerRulesTest {
 			.containsExactly("passengers[1].idNumber");
 	}
 
+	/** Fix Review #4: bỏ cả khoảng trắng Unicode (NBSP \u00A0, khoảng trắng toàn giác \u3000) khi chuẩn hoá số giấy tờ. */
+	@Test
+	void normalizesUnicodeWhitespaceOnIdNumber() {
+		PassengerRequest nbspCccd = domestic(ADULT, ADULT_BORN, DocumentType.CCCD, "\u00A00792\u00A00001\u30002345\u00A0");
+		assertThat(nbspCccd.idNumber()).isEqualTo("079200012345");
+		details(List.of(nbspCccd), FLIGHT, FLIGHT, false);
+	}
+
 }

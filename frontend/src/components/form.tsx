@@ -94,8 +94,10 @@ export function Field({
   ...input
 }: FieldProps) {
   const id = useId();
-  const [own, setOwn] = useState<string>();
+  const ruleKey = `${input.pattern ?? ""}|${invalidMessage ?? ""}`;
+  const [ownState, setOwnState] = useState<{ key: string; message: string }>();
   const [visible, setVisible] = useState(false);
+  const own = ownState?.key === ruleKey ? ownState.message : undefined;
   const message = own ?? error;
   const isPassword = type === "password";
   const noteId = `${id}-note`;
@@ -120,10 +122,13 @@ export function Field({
           className="min-w-0 flex-1 rounded-inner bg-transparent px-13 py-9 text-body text-ink outline-none placeholder:text-muted read-only:text-muted"
           onInvalid={(e) => {
             e.preventDefault();
-            setOwn(describe(e.currentTarget, label, invalidMessage));
+            setOwnState({
+              key: ruleKey,
+              message: describe(e.currentTarget, label, invalidMessage),
+            });
           }}
           onChange={(e) => {
-            setOwn(undefined);
+            setOwnState(undefined);
             onChange?.(e);
           }}
         />

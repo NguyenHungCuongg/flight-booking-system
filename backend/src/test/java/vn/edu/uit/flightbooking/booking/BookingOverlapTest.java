@@ -249,6 +249,25 @@ class BookingOverlapTest {
 		}
 
 		@Test
+		void exactBufferBoundaryAllowsExactMinuteAndBlocksOneMinuteBefore() throws Exception {
+			long f1059 = createFlight("Q1508", "QHA", "QHB", DAY, "10:59", 120);
+			long f1100 = createFlight("Q1509", "QHA", "QHB", DAY, "11:00", 120);
+			String cccd = "079200044444";
+
+			hold(accountA.session(), f0800, List.of(pax("ADULT", ADULT_BORN, "CCCD", cccd)))
+				.andExpect(status().isCreated());
+
+			// 10:59 < 10:00 + 60m (11:00) -> blocked
+			hold(accountB.session(), f1059, List.of(pax("ADULT", ADULT_BORN, "CCCD", cccd)))
+				.andExpect(status().isConflict())
+				.andExpect(jsonPath("$.code").value("PASSENGER_SCHEDULE_CONFLICT"));
+
+			// 11:00 == 10:00 + 60m -> allowed (strict <)
+			hold(accountB.session(), f1100, List.of(pax("ADULT", ADULT_BORN, "CCCD", cccd)))
+				.andExpect(status().isCreated());
+		}
+
+		@Test
 		void allowsSameAccountOverlappingForDifferentPassengers() throws Exception {
 			hold(accountA.session(), f0800, List.of(pax("ADULT", ADULT_BORN, "CCCD", "079200012345")))
 				.andExpect(status().isCreated());
@@ -387,6 +406,32 @@ class BookingOverlapTest {
 					List.of(new PassengerRequest(PassengerType.ADULT, "NGUYEN", "VAN AN", Gender.MALE,
 							LocalDate.of(1990, 5, 20), DocumentType.CCCD, " 0792 0007 7777 ", null, null)),
 					List.of(), new ContactRequest("NGUYEN VAN AN", "b@example.com", "0907654321"), null);
+
+			ExecutorService pool = Executors.newFixedThreadPool(2);
+			CountDownLatch start = new CountDownLatch(1);
+			List<Future<String>> futures = new ArrayList<>();
+			futures.add(pool.submit(() -> runHold(start, userA, req1)));
+			futures.add(pool.submit(() -> runHold(start, userB, req2)));
+			start.countDown();
+			pool.shutdown();
+			assertThat(pool.awaitTermination(60, TimeUnit.SECONDS)).isTrue();
+
+			List<String> results = List.of(futures.get(0).get(), futures.get(1).get());
+			assertThat(results).containsExactlyInAnyOrder("OK", ErrorCode.PASSENGER_SCHEDULE_CONFLICT.name());
+		}
+
+		@Test
+		void concurrentMultiPassengerReversedOrderHoldDoesNotDeadlockAndAllowsOnlyOne() throws Exception {
+			PassengerRequest p1 = new PassengerRequest(PassengerType.ADULT, "NGUYEN", "MOT", Gender.MALE,
+					LocalDate.of(1990, 5, 20), DocumentType.CCCD, "079200066661", null, null);
+			PassengerRequest p2 = new PassengerRequest(PassengerType.ADULT, "NGUYEN", "HAI", Gender.FEMALE,
+					LocalDate.of(1992, 6, 15), DocumentType.CCCD, "079200066662", null, null);
+			BookingRequest req1 = new BookingRequest(
+					List.of(new JourneyRequest(Direction.OUTBOUND, List.of(flight1), fareFamilyId)),
+					List.of(p1, p2), List.of(), new ContactRequest("NGUYEN MOT", "a@example.com", "0901234567"), null);
+			BookingRequest req2 = new BookingRequest(
+					List.of(new JourneyRequest(Direction.OUTBOUND, List.of(flight2), fareFamilyId)),
+					List.of(p2, p1), List.of(), new ContactRequest("NGUYEN HAI", "b@example.com", "0907654321"), null);
 
 			ExecutorService pool = Executors.newFixedThreadPool(2);
 			CountDownLatch start = new CountDownLatch(1);

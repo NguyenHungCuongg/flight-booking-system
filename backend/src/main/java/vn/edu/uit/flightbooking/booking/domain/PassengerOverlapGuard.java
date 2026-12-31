@@ -4,6 +4,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.time.ZoneId;
+import java.time.ZoneOffset;
 import java.time.format.DateTimeFormatter;
 import java.util.HashMap;
 import java.util.List;
@@ -57,30 +58,41 @@ public class PassengerOverlapGuard {
 	}
 
 	/**
-	 * Khoá advisory mức transaction theo thứ tự tăng dần {@code id_type:id_number} trước khi kiểm tra trùng giờ và ghi
-	 * booking. Tự động nhả khi transaction commit hoặc rollback.
+	 * Khoá advisory mức transaction theo thứ tự tăng dần mã khoá 64-bit {@code hashtextextended(id_type:id_number, 0)}
+	 * trước khi kiểm tra trùng giờ và ghi booking. Tự động nhả khi transaction commit hoặc rollback.
 	 */
 	public void lockPassengers(List<PassengerRequest> passengers) {
-		passengers.stream()
+		List<String> keys = passengers.stream()
 			.filter(p -> p.idType() != null && p.idNumber() != null)
 			.map(p -> p.idType().name() + ":" + p.idNumber())
 			.distinct()
-			.sorted()
-			.forEach(this::advisoryLock);
+			.toList();
+		if (keys.isEmpty()) {
+			return;
+		}
+		List<Long> lockKeys = jdbc.sql("""
+				SELECT DISTINCT hashtextextended(k, 0) AS lock_key
+				FROM unnest(:keys) AS k
+				ORDER BY lock_key
+				""")
+			.param("keys", keys.toArray(String[]::new))
+			.query(Long.class)
+			.list();
+		lockKeys.forEach(this::advisoryLock);
 	}
 
-	/** Khoá advisory mức transaction cho toàn bộ hành khách của booking đang đổi chuyến. */
+	/** Khoá advisory mức transaction cho toàn bộ hành khách của booking đang đổi chuyến, cùng thứ tự khoá 64-bit. */
 	public void lockBookingPassengers(long bookingId) {
-		jdbc.sql("""
-				SELECT DISTINCT id_type || ':' || id_number AS identity_key
+		List<Long> lockKeys = jdbc.sql("""
+				SELECT DISTINCT hashtextextended(id_type || ':' || id_number, 0) AS lock_key
 				FROM passengers
 				WHERE booking_id = ?
-				ORDER BY identity_key
+				ORDER BY lock_key
 				""")
 			.param(bookingId)
-			.query(String.class)
-			.list()
-			.forEach(this::advisoryLock);
+			.query(Long.class)
+			.list();
+		lockKeys.forEach(this::advisoryLock);
 	}
 
 	/**
@@ -159,6 +171,17 @@ public class PassengerOverlapGuard {
 		if (candidates.isEmpty()) {
 			return;
 		}
+		Instant minStart = candidates.stream()
+			.map(TimeWindow::departure)
+			.min(Instant::compareTo)
+			.orElseThrow()
+			.minus(buffer);
+		Instant maxEnd = candidates.stream()
+			.map(TimeWindow::arrival)
+			.max(Instant::compareTo)
+			.orElseThrow()
+			.plus(buffer);
+
 		StringBuilder sql = new StringBuilder("""
 				SELECT f.flight_number,
 				       f.departure_time, dep.timezone AS departure_timezone,
@@ -174,10 +197,14 @@ public class PassengerOverlapGuard {
 				  AND p.id_number = :idNumber
 				  AND b.status IN ('PENDING_PAYMENT', 'ISSUED')
 				  AND s.status IN ('ACTIVE', 'PENDING_CHANGE')
+				  AND f.departure_time < :maxEnd
+				  AND f.arrival_time > :minStart
 				""");
 		Map<String, Object> params = new HashMap<>();
 		params.put("idType", idType.name());
 		params.put("idNumber", idNumber);
+		params.put("minStart", minStart.atOffset(ZoneOffset.UTC));
+		params.put("maxEnd", maxEnd.atOffset(ZoneOffset.UTC));
 		if (excludeJourneyId != null) {
 			sql.append(" AND s.journey_id <> :excludeJourneyId");
 			params.put("excludeJourneyId", excludeJourneyId);
@@ -216,9 +243,9 @@ public class PassengerOverlapGuard {
 		return Duration.ofMinutes(settings.getInt(SettingKey.BOOKING_PASSENGER_OVERLAP_BUFFER_MINUTES));
 	}
 
-	private void advisoryLock(String key) {
-		jdbc.sql("SELECT pg_advisory_xact_lock(hashtextextended(?, 0))")
-			.param(key)
+	private void advisoryLock(long lockKey) {
+		jdbc.sql("SELECT pg_advisory_xact_lock(?)")
+			.param(lockKey)
 			.query((rs, n) -> 1)
 			.single();
 	}

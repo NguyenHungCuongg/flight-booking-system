@@ -114,6 +114,7 @@ function PassengerFields({
   departure,
   international,
   errors,
+  onIdTypeChange,
 }: {
   index: number;
   label: string;
@@ -121,6 +122,7 @@ function PassengerFields({
   departure: string;
   international: boolean;
   errors: Record<string, string>;
+  onIdTypeChange: () => void;
 }) {
   const defaultIdType: DocumentType = international
     ? "PASSPORT"
@@ -208,7 +210,10 @@ function PassengerFields({
           name={name("idType")}
           required
           value={idType}
-          onChange={(e) => setSelectedIdType(e.target.value as DocumentType)}
+          onChange={(e) => {
+            setSelectedIdType(e.target.value as DocumentType);
+            onIdTypeChange();
+          }}
           hint={
             international
               ? "Hành trình quốc tế bắt buộc dùng hộ chiếu."
@@ -472,6 +477,14 @@ export default function CheckoutForm({
               departure={departure}
               international={international}
               errors={errors}
+              onIdTypeChange={() =>
+                setErrors((prev) => {
+                  const next = { ...prev };
+                  delete next[`passengers[${i}].idType`];
+                  delete next[`passengers[${i}].idNumber`];
+                  return next;
+                })
+              }
             />
           ))}
         </section>
