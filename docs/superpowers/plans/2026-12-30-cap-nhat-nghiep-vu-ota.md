@@ -338,7 +338,7 @@
 
 ---
 
-## Phase 4: Mô hình doanh thu đại lý (OTA), Voucher theo bên tài trợ & Báo cáo 3 lớp
+## Phase 4: Mô hình doanh thu đại lý (OTA), Voucher theo bên tài trợ & Báo cáo 3 lớp *(Hoàn thành)*
 
 ### Task 7: Backend OTA Schema (`V5`), Airline Commission, Service Fee Settings & Funded Vouchers
 
@@ -358,7 +358,7 @@
   - `VoucherApi.check(String code, List<JourneyCharge> journeys) -> Applied`
   - `V5__ota_economics_vouchers_ledger.sql` DDL for `airlines.commission_rate`, `system_settings` service fees, `vouchers.(funded_by, airline_code)`, `bookings.service_fee_total`, `booking_journeys.(service_fee_per_seat, service_fee_total, commission_rate, agency_discount_amount, airline_discount_amount)`, `refund_requests.active_fare_total`, and `financial_entries` with `CHECK (agency_net_revenue + airline_net_payable = customer_net_amount)`
 
-- [ ] **Step 1: Write failing tests in `VoucherApiTest.java`, `AdminVoucherControllerTest.java`, and `AirlineControllerTest.java`**
+- [x] **Step 1: Write failing tests in `VoucherApiTest.java`, `AdminVoucherControllerTest.java`, and `AirlineControllerTest.java`**
   Assert:
   1. `airlineFundedVoucherRequiresAirlineCode`: Creating `AIRLINE` voucher with `airlineCode=null` fails validation (`400`); creating `AGENCY` voucher with `airlineCode=null` or specific airline succeeds.
   2. `airlineVoucherOnMixedRoundTripAppliesOnlyToMatchingAirlineFare` *(Review Focus #4)*: Round trip `OUTBOUND=VN (fare=1_000_000, bag=200_000, fee=50_000)` + `RETURN=VJ (fare=800_000, bag=0, fee=50_000)` with `AIRLINE` `VN` 10% voucher (`min_order_amount=900_000`) → eligible subtotal = `1_000_000` (only `VN` fare, excludes baggage/service fee/`VJ`), discount = `100_000` allocated 100% to `OUTBOUND` and `0` to `RETURN`.
@@ -366,18 +366,18 @@
   4. `agencyVoucherAllAirlinesProratesAcrossAllJourneys`: `AGENCY` voucher with `airlineCode=null` uses `fare + baggage + serviceFee` across both directions and prorates with remainder on last direction.
   5. `airlineCommissionRateCrud`: Admin creates/updates airline with `commissionRate=6.50`; invalid rate `<0` or `>50` fails validation.
 
-- [ ] **Step 2: Run tests to verify failure**
+- [x] **Step 2: Run tests to verify failure**
   Run: `cd backend; ./mvnw test -Dtest=VoucherApiTest,AdminVoucherControllerTest,AirlineControllerTest`
   Expected: FAIL.
 
-- [ ] **Step 3: Write `V5__ota_economics_vouchers_ledger.sql`**
+- [x] **Step 3: Write `V5__ota_economics_vouchers_ledger.sql`**
   Include all columns, `CHECK` constraints, `financial_entries` table + indexes (`ix_financial_entries_occurred`, `ix_financial_entries_airline_occurred`, `ix_financial_entries_journey`), and update `bookings` check constraint to `CHECK (total_amount = fare_total + baggage_total + service_fee_total - discount_total)`.
 
-- [ ] **Step 4: Implement `commissionRate` in `catalog` and `VoucherFunding`/`airlineCode`/journey-aware `VoucherApi.check` in `promotion`**
-- [ ] **Step 5: Run targeted tests**
+- [x] **Step 4: Implement `commissionRate` in `catalog` and `VoucherFunding`/`airlineCode`/journey-aware `VoucherApi.check` in `promotion`**
+- [x] **Step 5: Run targeted tests**
   Run: `cd backend; ./mvnw test -Dtest=VoucherApiTest,VoucherRulesTest,AdminVoucherControllerTest,AirlineControllerTest`
   Expected: PASS.
-- [ ] **Step 6: Commit**
+- [x] **Step 6: Commit**
   ```bash
   git add backend/
   git commit -m "feat(ota): add airline commission, service fee settings, funded vouchers and ledger schema"
@@ -401,7 +401,7 @@
   - Quote & Booking detail responses include `serviceFeeTotal`, per-journey `serviceFeeTotal`, `agencyDiscountAmount`, `airlineDiscountAmount`, `voucherFundedBy`
   - `FinancialLedger` writes immutable `financial_entries` rows (`ISSUANCE`, `RESCHEDULE`, `REFUND_CUSTOMER`, `REFUND_CANCELLED`) inside the owning transaction
 
-- [ ] **Step 1: Write failing accounting-invariant integration tests in `OtaAccountingInvariantTest.java`**
+- [x] **Step 1: Write failing accounting-invariant integration tests in `OtaAccountingInvariantTest.java`**
   Assert exact VND values AND `SUM(agency_net_revenue) + SUM(airline_net_payable) == SUM(customer_net_amount)` in `financial_entries` for all 7 cases:
   1. Normal issuance (`fare=1_000_000, bag=200_000, serviceFee=50_000, comm=5%`): `agency=100_000`, `airline=1_150_000`, `customer=1_250_000`.
   2. `AGENCY` voucher `80_000`: `agency=20_000`, `airline=1_150_000` (unchanged!), `customer=1_170_000`.
@@ -411,21 +411,21 @@
   6. `CUSTOMER` refund on 100% `AGENCY` voucher (BR-40, `paid=0`) AND on `AGENCY` voucher > `fare + baggage` (`fare=180_000, serviceFee=50_000, agencyDiscount=200_000, paid=30_000`): cumulative `agency=0` (and `30_000` respectively), `airline=0`, zero imbalance.
   7. Reschedule to cheaper flight (`oldFare=1_500_000 -> newFare=1_200_000, changeFee=200_000`) followed by `FLIGHT_CANCELLED`: `FLIGHT_CANCELLED` refunds `1_200_000 + baggage + serviceFee - discounts`; cumulative `agency=0`, cumulative `airline = changeFee + retainedFareDiff (500_000)` + cumulative `customer = 500_000`, exact balance.
 
-- [ ] **Step 2: Run test to verify failure**
+- [x] **Step 2: Run test to verify failure**
   Run: `cd backend; ./mvnw test -Dtest=OtaAccountingInvariantTest`
   Expected: FAIL.
 
-- [ ] **Step 3: Implement `Pricing`, `QuoteService`, `BookingService` service fee & financial snapshots**
+- [x] **Step 3: Implement `Pricing`, `QuoteService`, `BookingService` service fee & financial snapshots**
   Compute per-journey domestic/international `service_fee_per_seat` × seated passengers; call updated `VoucherApi.check`; persist `service_fee_total`, `commission_rate`, `agency_discount_amount`, `airline_discount_amount`; record `ISSUANCE` entry in `FinancialLedger` on `BookingPayments.issue(...)` (and on BR-40 zero-total instant issue).
 
-- [ ] **Step 4: Update `aftersales` refund/reschedule math & ledger hooks**
+- [x] **Step 4: Update `aftersales` refund/reschedule math & ledger hooks**
   Snapshot `active_fare_total` on `refund_requests`; compute `CUSTOMER` refund excluding `service_fee_total` and `FLIGHT_CANCELLED` refund including `service_fee_total`; call `BookingApi.recordRescheduleLedger(...)` when reschedule completes and `BookingApi.recordRefundLedger(...)` when refund transitions to `COMPLETED` (skipping `INVALID_PAYMENT`).
 
-- [ ] **Step 5: Run full backend verification**
+- [x] **Step 5: Run full backend verification**
   Run: `cd backend; ./mvnw verify`
   Expected: PASS (all existing & new tests + `ModularityTest`).
 
-- [ ] **Step 6: Commit**
+- [x] **Step 6: Commit**
   ```bash
   git add backend/
   git commit -m "feat(booking,aftersales): implement OTA service fees, financial ledger and balanced refund/reschedule accounting"
@@ -456,27 +456,27 @@
   - `GET /api/admin/reports/airline-settlement?from=&to=` (`@RequirePermission(REPORT_VIEW)`)
   - Existing `GET /api/admin/reports/sales?from=&to=&groupBy=ROUTE`, `/cash-flow`, `/load-factor`
 
-- [ ] **Step 1: Write failing report tests in `ReportServiceTest.java` & `AdminReportControllerTest.java`**
+- [x] **Step 1: Write failing report tests in `ReportServiceTest.java` & `AdminReportControllerTest.java`**
   Assert:
   1. `agencyRevenueAndAirlineSettlementReconcilePerPeriod`: With issuance in Month 1 and `CUSTOMER` refund in Month 2, Month 1 reports positive issuance figures, Month 2 reports negative reversal figures, and in BOTH Month 1 and Month 2: `agencyNetRevenue + airlineNetPayable == settledGmv`, and `SUM(airlineSettlement.netPayable) == agencyRevenue.totalAirlinePayable`.
   2. `invalidPaymentDoesNotPolluteAgencyRevenue`: An `INVALID_PAYMENT` charge appears in `cash-flow` but NOT in `agency-revenue` or `airline-settlement`.
 
-- [ ] **Step 2: Run report tests to verify failure**
+- [x] **Step 2: Run report tests to verify failure**
   Run: `cd backend; ./mvnw test -Dtest=ReportServiceTest,AdminReportControllerTest`
   Expected: FAIL.
 
-- [ ] **Step 3: Implement `getAgencyRevenue` & `getAirlineSettlement` in `ReportService` and endpoints in `AdminReportController`**
+- [x] **Step 3: Implement `getAgencyRevenue` & `getAirlineSettlement` in `ReportService` and endpoints in `AdminReportController`**
   Query `financial_entries` using `occurred_at AT TIME ZONE 'Asia/Ho_Chi_Minh'`.
 
-- [ ] **Step 4: Run backend verification and regenerate OpenAPI types (`npm run gen:api`)**
+- [x] **Step 4: Run backend verification and regenerate OpenAPI types (`npm run gen:api`)**
   Run: `cd backend; ./mvnw verify`
   Expected: PASS.
 
-- [ ] **Step 5: Update Frontend UI for Airlines (`commissionRate`), Vouchers (`fundedBy` + `airlineCode`), Checkout & Booking detail (`Phí dịch vụ đại lý`), and Reports (4 tabs + CSV/print)**
-- [ ] **Step 6: Verify frontend lint & build**
+- [x] **Step 5: Update Frontend UI for Airlines (`commissionRate`), Vouchers (`fundedBy` + `airlineCode`), Checkout & Booking detail (`Phí dịch vụ đại lý`), and Reports (4 tabs + CSV/print)**
+- [x] **Step 6: Verify frontend lint & build**
   Run: `cd frontend; npm run lint; npm run build`
   Expected: PASS.
-- [ ] **Step 7: Commit**
+- [x] **Step 7: Commit**
   ```bash
   git add backend/ frontend/
   git commit -m "feat(report,ui): add OTA agency revenue & airline settlement reports and update checkout, voucher and airline screens"
