@@ -11,6 +11,8 @@ import {
 // (V104); customer@demo.local (V105). Trình duyệt ở múi giờ New York: giờ trên màn hình phải là giờ sân bay (TDD §7).
 test.use({ timezoneId: "America/New_York" });
 
+import { uniqueCccd } from "./helpers";
+
 /** Ngày theo giờ Việt Nam, n ngày sau hôm nay (yyyy-mm-dd). */
 const day = (n: number) =>
   new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Ho_Chi_Minh" }).format(
@@ -42,18 +44,27 @@ async function login(page: Page, email: string, password: string) {
 /** Mở chi tiết một hành trình trên C-02 rồi chọn gói. */
 async function choose(page: Page, card: string, fare: string) {
   const it = page.getByRole("article", { name: card });
-  await it.getByRole("button", { name: "Chọn", exact: true }).click();
+  await it.getByRole("button", { name: "Xem gói vé", exact: true }).click();
   await it.getByRole("button", { name: `Chọn gói ${fare}` }).click();
 }
 
 async function fillPassenger(
   scope: Locator,
-  p: { last: string; first: string; gender: "Nam" | "Nữ"; dob: string },
+  p: {
+    last: string;
+    first: string;
+    gender: "Nam" | "Nữ";
+    dob: string;
+    cccd?: string;
+  },
 ) {
   await field(scope, "Họ").fill(p.last);
   await field(scope, "Tên đệm và tên").fill(p.first);
   await field(scope, "Giới tính").selectOption({ label: p.gender });
   await field(scope, "Ngày sinh").fill(p.dob);
+  if (p.cccd) {
+    await field(scope, "Số CCCD").fill(p.cccd);
+  }
 }
 
 const isBagQuote = (r: Request) =>
@@ -105,7 +116,7 @@ test("đặt vé từ C-07 tới VNPay, hết hạn rồi huỷ trên C-09", asy
     "VJ123: 08:00 HAN → 10:10 SGN",
   );
 
-  // Liên hệ điền sẵn từ tài khoản (FR-21); chuyến nội địa không hỏi hộ chiếu (BR-13).
+  // Liên hệ điền sẵn từ tài khoản (FR-21); chuyến nội địa mặc định yêu cầu CCCD 12 số (spec §3.12).
   await expect(field(page, "Họ tên người liên hệ")).toHaveValue(
     "Trần Minh Khoa",
   );
@@ -118,15 +129,17 @@ test("đặt vé từ C-07 tới VNPay, hết hạn rồi huỷ trên C-09", asy
     first: "văn  đức",
     gender: "Nam",
     dob: "1990-05-20",
+    cccd: uniqueCccd(),
   });
   await expect(field(adult, "Họ")).toHaveValue("NGUYEN");
   await expect(field(adult, "Tên đệm và tên")).toHaveValue("VAN DUC");
 
-  // Đủ thông tin thì tự báo giá (FR-20).
+  // Đủ thông tin thì tự báo giá (FR-20): giá vé 990.000 + phí dịch vụ đại lý nội địa 50.000 = 1.040.000 đ.
   const prices = page.getByRole("region", { name: "Bảng giá" });
   const total = prices.getByRole("definition").last();
   await expect(prices).toContainText("Chiều đi, người lớn × 1");
-  await expect(total).toHaveText("990.000 đ");
+  await expect(prices).toContainText("Phí dịch vụ đại lý");
+  await expect(total).toHaveText("1.040.000 đ");
 
   // Báo giá về sai thứ tự: phản hồi về trễ của lần sửa trước không được đè lần sửa sau.
   const bag = group(page, "Hành lý chiều đi").getByLabel("Người lớn 1", {
@@ -145,12 +158,12 @@ test("đặt vé từ C-07 tới VNPay, hết hạn rồi huỷ trên C-09", asy
   await bag.selectOption({ index: 0 }); // Không mua thêm
   await slowDone;
   await page.waitForTimeout(500); // để trang xử lý xong phản hồi về trễ
-  await expect(total).toHaveText("990.000 đ");
+  await expect(total).toHaveText("1.040.000 đ");
   await page.unroute("**/api/bookings/quote");
 
   await bag.selectOption({ index: 2 });
   await expect(prices).toContainText("Chiều đi, hành lý");
-  await expect(total).toHaveText("1.340.000 đ");
+  await expect(total).toHaveText("1.390.000 đ");
 
   // Voucher sai báo ngay dưới ô; Enter trong ô voucher không giữ chỗ (FR-23).
   const voucher = field(page, "Mã giảm giá");
@@ -161,7 +174,8 @@ test("đặt vé từ C-07 tới VNPay, hết hạn rồi huỷ trên C-09", asy
   await voucher.fill("welcome10");
   await page.getByRole("button", { name: "Áp dụng" }).click();
   await expect(prices).toContainText("Giảm giá WELCOME10");
-  await expect(total).toHaveText("1.206.000 đ");
+  // WELCOME10 (AGENCY 10% trên 1.390.000 = 139.000) -> 1.251.000 đ.
+  await expect(total).toHaveText("1.251.000 đ");
 
   // Bấm đúp "Giữ chỗ" chỉ tạo một booking (FR-24).
   await page.getByRole("button", { name: "Giữ chỗ", exact: true }).dblclick();
@@ -194,7 +208,7 @@ test("đặt vé từ C-07 tới VNPay, hết hạn rồi huỷ trên C-09", asy
       .getByRole("region", { name: "Bảng giá" })
       .getByRole("definition")
       .last(),
-  ).toHaveText("1.206.000 đ");
+  ).toHaveText("1.251.000 đ");
 
   // Thanh toán: chuyển sang VNPay với đúng số tiền (vnp_Amount = tiền × 100). Trang VNPay giả lập, không cần mạng.
   await page.route("https://sandbox.vnpayment.vn/**", (route) =>
@@ -202,7 +216,7 @@ test("đặt vé từ C-07 tới VNPay, hết hạn rồi huỷ trên C-09", asy
   );
   await page.getByRole("button", { name: /^Thanh toán/ }).click();
   await expect(page).toHaveURL(
-    /^https:\/\/sandbox\.vnpayment\.vn\/paymentv2\/vpcpay\.html\?.*vnp_Amount=120600000/,
+    /^https:\/\/sandbox\.vnpayment\.vn\/paymentv2\/vpcpay\.html\?.*vnp_Amount=125100000/,
   );
 
   // Return URL báo thất bại (FR-30): có thông báo, lượt thu còn chờ, vẫn thanh toán lại được.
@@ -210,7 +224,7 @@ test("đặt vé từ C-07 tới VNPay, hết hạn rồi huỷ trên C-09", asy
   await expect(page.getByText("Thanh toán chưa thành công.")).toBeVisible();
   await expect(
     page.getByRole("region", { name: "Lịch sử thanh toán" }),
-  ).toContainText("Thanh toán, đang xử lý, 1.206.000 đ");
+  ).toContainText("Thanh toán, đang xử lý, 1.251.000 đ");
   await expect(page.getByRole("button", { name: /^Thanh toán/ })).toBeVisible();
 
   // Hết hạn giữ chỗ khi đang mở trang thì ẩn nút thanh toán (BR-41). Chỉ đồng hồ trình duyệt chạy nhanh 16 phút.
@@ -333,6 +347,7 @@ test("chuyến không còn bán thì quay lại C-02 kèm thông báo", async ({
     first: "van binh",
     gender: "Nam",
     dob: "1988-08-08",
+    cccd: uniqueCccd(),
   });
   // Báo giá đã báo lỗi ngay khi đủ thông tin.
   await expect(

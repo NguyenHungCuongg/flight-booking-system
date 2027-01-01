@@ -63,11 +63,19 @@ export async function register(page: Page) {
   return email;
 }
 
+/** Sinh số CCCD 12 chữ số duy nhất giữa các lần gọi để không tự xung đột lịch bay (spec §3.13). */
+let cccdSeq = 0;
+export function uniqueCccd(): string {
+  const suffix = String((Date.now() % 100_000_000) + (++cccdSeq) * 97).slice(-9).padStart(9, "0");
+  return `079${suffix}`;
+}
+
 /** Tạo một đặt chỗ đã xuất vé bằng API (dùng chung cookie với trang) rồi mở C-09. */
 export async function issuedBooking(
   page: Page,
   fare: string,
   legs: { from: string; to: string; date: string; flight: string }[],
+  idNumber = uniqueCccd(),
 ) {
   const email = await register(page);
 
@@ -106,9 +114,10 @@ export async function issuedBooking(
           firstName: "THU HA",
           gender: "FEMALE",
           dateOfBirth: "1992-03-04",
-          nationality: null,
-          passportNumber: null,
-          passportExpiry: null,
+          idType: "CCCD",
+          idNumber,
+          nationality: undefined,
+          passportExpiry: undefined,
         },
       ],
       baggage: [],
@@ -116,7 +125,7 @@ export async function issuedBooking(
       voucherCode: "",
     },
   });
-  expect(createRes.ok()).toBe(true);
+  expect(createRes.ok(), await createRes.text()).toBe(true);
   const { code } =
     (await createRes.json()) as Schemas["BookingCreatedResponse"];
 
@@ -128,5 +137,5 @@ export async function issuedBooking(
 
   await page.goto(paidReturn(paymentUrl));
   await expect(page).toHaveURL(`/bookings/${code}?payment=success`);
-  return { code, email };
+  return { code, email, idNumber };
 }

@@ -828,6 +828,25 @@ Phản hồi của `quote` giống hệt, chỉ khác là không có `code`, `st
 
 ---
 
+---
+
+### 8.9 API bổ sung từ nâng cấp OTA, phân quyền động & tìm kiếm Dashboard
+
+- **Phân quyền động (`identity`, `@RequirePermission` + `AccessControlInterceptor` đọc quyền trực tiếp từ DB trên từng request):**
+  - `GET /api/admin/roles?includeCustomer=` (`ROLE_MANAGE` | `USER_MANAGE`), `POST /api/admin/roles`, `PUT /api/admin/roles/{id}`, `DELETE /api/admin/roles/{id}` (`ROLE_MANAGE`).
+  - `GET /api/admin/permissions`, `PUT /api/admin/permissions` (`PERMISSION_MANAGE`).
+  - `GET /api/admin/users?q=&roleId=&status=` (`USER_MANAGE`, escape ký tự wildcard `LIKE`).
+- **Hạng ghế động & Gói giá động (`catalog`):**
+  - `GET /api/cabin-classes` (công khai, trả các hạng ghế `active` theo `display_order`).
+  - `GET /api/admin/cabin-classes` (`CABIN_CLASS_MANAGE` | `FARE_FAMILY_MANAGE` | `FLIGHT_MANAGE`), `POST /api/admin/cabin-classes`, `PUT/DELETE /api/admin/cabin-classes/{code}` (`CABIN_CLASS_MANAGE`).
+  - `GET /api/admin/fare-families?airline=&cabinClass=&active=&q=` (`FARE_FAMILY_MANAGE` | `FLIGHT_MANAGE`).
+- **Tìm kiếm Dashboard nâng cao (`flight`, `booking`):**
+  - `GET /api/staff/flights?q=&from=&to=&fromDate=&toDate=&date=&airline=&status=&sort=departure_asc|departure_desc|created_desc` (`FLIGHT_MANIFEST_VIEW` | `FLIGHT_MANAGE`; `fromDate > toDate` trả `400 VALIDATION_FAILED`; `q` escape wildcard `ILIKE`).
+  - `GET /api/staff/bookings?q=&status=` (`BOOKING_MANAGE`; `q` khớp mã đặt chỗ, email/SĐT liên hệ, họ tên hoặc số giấy tờ hành khách, escape wildcard `ILIKE`).
+- **Báo cáo kinh tế OTA (`report`, tổng hợp từ `financial_entries`):**
+  - `GET /api/admin/reports/agency-revenue?from=&to=&groupBy=DAY|MONTH|YEAR` (`REPORT_VIEW`).
+  - `GET /api/admin/reports/airline-settlement?from=&to=` (`REPORT_VIEW`).
+
 ## 9. Mã lỗi
 
 | `code` | HTTP | Khi nào |
@@ -847,7 +866,8 @@ Phản hồi của `quote` giống hệt, chỉ khác là không có `code`, `st
 | `FLIGHT_NOT_BOOKABLE` | 409 | Chuyến đã huỷ, quá sát giờ bay (BR-01), hoặc gói giá ngừng bán |
 | `SEATS_UNAVAILABLE` | 409 | Không đủ ghế khi giữ ghế (BR-06) |
 | `HOLD_EXPIRED` | 409 | Quá hạn giữ chỗ, hoặc quá hạn thanh toán đổi chuyến |
-| `VOUCHER_INVALID` | 409 | Vi phạm BR-30. Trường `reason` nhận một trong các giá trị: `NOT_FOUND`, `INACTIVE`, `NOT_STARTED`, `EXPIRED`, `EXHAUSTED`, `MIN_ORDER_NOT_MET`, `ALREADY_USED` |
+| `VOUCHER_INVALID` | 409 | Vi phạm BR-30 hoặc sai hãng bay áp dụng (BR-114). Trường `reason` nhận một trong các giá trị: `NOT_FOUND`, `INACTIVE`, `NOT_STARTED`, `EXPIRED`, `EXHAUSTED`, `MIN_ORDER_NOT_MET`, `ALREADY_USED`, `AIRLINE_MISMATCH` |
+| `PASSENGER_SCHEDULE_CONFLICT` | 409 | Hành khách trùng `(id_type, id_number)` đã có chặng bay chồng lấn hoặc trong khoảng đệm `booking.passenger_overlap_buffer_minutes` (BR-115) |
 | `FARE_RULE_NOT_ALLOWED` | 409 | Gói giá không cho hoàn hoặc không cho đổi |
 | `DEADLINE_PASSED` | 409 | Quá hạn hoàn/đổi (BR-51), hoặc chuyến đã cất cánh (BR-87) |
 | `REQUEST_IN_PROGRESS` | 409 | Chiều đang có yêu cầu hoàn hoặc đổi chưa xong |

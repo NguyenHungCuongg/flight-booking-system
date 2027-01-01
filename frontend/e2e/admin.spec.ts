@@ -5,13 +5,15 @@ import { csrfHeaders, day, field } from "./helpers";
 // E2E màn Admin A-01–A-10. Trình duyệt ở múi giờ New York (TDD §7).
 test.use({ timezoneId: "America/New_York" });
 
-/** Bỏ phiên hiện tại rồi đăng nhập Admin của seed V105: trang mặc định là A-04 (APP_FLOW §1). */
+/** Bỏ phiên hiện tại rồi đăng nhập Admin của seed V105: vào màn hình đầu tiên có quyền (/staff/bookings) rồi mở /admin/flights. */
 export async function loginAdmin(page: Page) {
   await page.context().clearCookies();
   await page.goto("/login");
   await field(page, "Email").fill("admin@demo.local");
   await field(page, "Mật khẩu").fill("Demo@1234");
   await page.getByRole("button", { name: "Đăng nhập" }).click();
+  await expect(page).toHaveURL("/staff/bookings");
+  await page.goto("/admin/flights");
   await expect(page).toHaveURL("/admin/flights");
 }
 
@@ -181,6 +183,7 @@ test("A-04 & A-06: Admin lọc chuyến, sửa, huỷ hai bước rồi xoá chu
       toDate: date,
       daysOfWeek: ["MONDAY", "TUESDAY", "WEDNESDAY", "THURSDAY", "FRIDAY", "SATURDAY", "SUNDAY"],
       aircraftModel: "Airbus A320",
+      basePrice: 1_200_000,
       cabins: [{ cabinClass: "ECONOMY", totalSeats: 120 }],
       fares: economy.map((f) => ({ fareFamilyId: f.id, price: 1_200_000 })),
     } satisfies Schemas["NewFlights"],
@@ -386,25 +389,28 @@ test("A-09: Admin sửa tham số trong khoảng hợp lệ và thấy người 
   await expect(row.getByRole("cell").nth(1)).toHaveText(`${original} phút`);
 });
 
-test("A-10: Admin xem ba báo cáo dòng tiền, doanh số và tỉ lệ lấp đầy", async ({ page }) => {
+test("A-10: Admin xem bốn báo cáo OTA: doanh thu đại lý, đối soát/doanh số, dòng tiền và tỉ lệ lấp đầy", async ({ page }) => {
   await loginAdmin(page);
   await page.goto("/admin/reports");
-  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Báo cáo & Thống kê.");
-  // Mặc định 30 ngày gần nhất theo giờ Việt Nam.
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Báo cáo & Đối soát OTA.");
+  // Mặc định 30 ngày gần nhất theo giờ Việt Nam; tab mặc định là Doanh thu đại lý.
   await expect(field(page, "Từ ngày")).toHaveValue(day(-30));
   await expect(field(page, "Đến ngày")).toHaveValue(day(0));
-  await expect(page.getByText("Tổng thu (Charged)")).toBeVisible();
-  await expect(page.getByText("Tổng hoàn (Refunded)")).toBeVisible();
-  await expect(page.getByRole("table", { name: "Báo cáo dòng tiền" })).toBeVisible();
+  await expect(page.getByText("Doanh thu thuần đại lý").first()).toBeVisible();
+  await expect(page.getByText("Phải trả các hãng bay").first()).toBeVisible();
   await field(page, "Nhóm theo").selectOption("MONTH");
-  await expect(page.getByRole("table", { name: "Báo cáo dòng tiền" })).toBeVisible();
 
-  await page.getByRole("tab", { name: "Doanh số vé (Sales)" }).click();
-  await expect(page.getByText("Tổng doanh thu vé")).toBeVisible();
-  await field(page, "Nhóm theo").selectOption("ROUTE");
+  await page.getByRole("tab", { name: "Đối soát & Doanh số" }).click();
+  await expect(page.getByRole("table", { name: "Báo cáo đối soát hãng bay" })).toBeVisible();
+  await field(page, "Chế độ xem").selectOption("ROUTE_SALES");
   await expect(page.getByRole("columnheader", { name: "Tuyến bay" })).toBeVisible();
 
-  await page.getByRole("tab", { name: "Tỉ lệ lấp đầy (Load Factor)" }).click();
+  await page.getByRole("tab", { name: "Dòng tiền cổng thanh toán (GMV)" }).click();
+  await expect(page.getByText("Tổng thu qua cổng (CHARGE)")).toBeVisible();
+  await expect(page.getByText("Tổng hoàn qua cổng (REFUND)")).toBeVisible();
+  await expect(page.getByRole("table", { name: "Báo cáo dòng tiền" })).toBeVisible();
+
+  await page.getByRole("tab", { name: "Tỉ lệ lấp đầy" }).click();
   await field(page, "Lọc theo hãng bay").selectOption("QH");
   await expect(page.getByText("Tỉ lệ lấp đầy bình quân toàn bộ chuyến")).toBeVisible();
   await expect(page.getByRole("table", { name: "Báo cáo tỉ lệ lấp đầy" })).toBeVisible();
@@ -442,11 +448,14 @@ test("Hộp thoại Admin: focus vào hộp thoại, Escape đóng và trả foc
 
 test("A-06: chuyến đã cất cánh không còn nút sửa và huỷ (BR-87)", async ({ page }) => {
   await loginAdmin(page);
-  const res = await page.request.get(`/api/staff/flights?date=${day(-1)}&status=SCHEDULED&size=1`);
+  const res = await page.request.get(
+    `/api/staff/flights?fromDate=${day(-1)}&toDate=${day(0)}&status=SCHEDULED&size=50`,
+  );
   const { content } = (await res.json()) as Schemas["PagedModelFlightView"];
-  expect(content.length).toBe(1);
-  await page.goto(`/admin/flights/${content[0].id}`);
-  await expect(page.getByRole("heading", { level: 1 })).toHaveText(`Chuyến bay ${content[0].flightNumber}.`);
+  const departed = content.find((f) => Date.parse(f.departureTime) < Date.now());
+  expect(departed, "Cần ít nhất một chuyến đã cất cánh hôm qua hoặc hôm nay").toBeTruthy();
+  await page.goto(`/admin/flights/${departed!.id}`);
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText(`Chuyến bay ${departed!.flightNumber}.`);
   await expect(page.getByRole("link", { name: "Danh sách hành khách (Manifest)" })).toBeVisible();
   await expect(page.getByRole("button", { name: "Sửa chuyến bay" })).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Huỷ chuyến" })).toHaveCount(0);

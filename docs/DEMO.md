@@ -34,7 +34,7 @@ Tài liệu này là kịch bản thuyết trình. Phần 3 đi qua 11 kịch b�
 
 **Thanh toán:** dùng thẻ test NCB `9704198526191432198`, tên `NGUYEN VAN A`, ngày phát hành `07/15`, OTP `123456`. VNPay gọi IPN tới URL công khai nên không tới được `localhost`. Booking vẫn xuất vé nhờ Return URL khi trình duyệt quay về (TDD AD-07). Muốn demo IPN thì mở tunnel (VD `cloudflared tunnel --url http://localhost:3000`) và khai URL đó trên cổng VNPay.
 
-**Tài khoản:** `admin@demo.local`, `staff@demo.local`, `customer@demo.local`, mật khẩu `Demo@1234`. Kịch bản D1 đăng ký tài khoản mới vì mỗi tài khoản chỉ dùng `WELCOME10` được một lần.
+**Tài khoản:** `admin@demo.local`, `staff@demo.local`, `accountant@demo.local` (nhóm Kế toán chỉ có quyền Báo cáo & Đặt chỗ), `customer@demo.local`, mật khẩu `Demo@1234`. Kịch bản D1 đăng ký tài khoản mới vì mỗi tài khoản chỉ dùng `WELCOME10` được một lần. Voucher hãng mẫu: `VN150K` (Vietnam Airlines) và `VJ100K` (Vietjet Air).
 
 ---
 
@@ -75,8 +75,8 @@ Ngày bay dùng "hôm nay + 7" trừ khi ghi khác. Giờ trên màn hình luôn
 1. Đăng ký tài khoản mới ở `/register`.
 2. Tìm khứ hồi HAN ⇄ SGN cho 2 người lớn, 1 trẻ em, 1 em bé.
 3. Bước 1 chọn `VN213` gói Economy Classic, bước 2 chọn `VN220` gói Economy Classic. **Chỉ ra:** bước 2 chỉ hiện chuyến cất cánh sau giờ hạ cánh của chiều đi (BR-04).
-4. Ở C-07 khai 4 hành khách. Họ tên có dấu được tự bỏ dấu và viết hoa (BR-12). Mua 20 kg hành lý cho người lớn 1 ở chiều đi. Nhập `WELCOME10`.
-5. **Chỉ ra bảng giá:** mỗi chiều 5.610.000 đ (trẻ em 90%, em bé 10%), hành lý 350.000 đ, voucher giảm 10% chạm trần 200.000 đ, tổng **11.370.000 đ**.
+4. Ở C-07 khai 4 hành khách kèm số CCCD (người lớn) và giấy khai sinh (trẻ em/em bé). Họ tên có dấu được tự bỏ dấu và viết hoa (BR-12). Mua 20 kg hành lý cho người lớn 1 ở chiều đi. Nhập `WELCOME10`.
+5. **Chỉ ra bảng giá:** mỗi chiều 5.610.000 đ (trẻ em 90%, em bé 10%), hành lý 350.000 đ, phí dịch vụ đại lý 300.000 đ (3 khách chiếm ghế × 2 chiều × 50.000 đ), voucher đại lý giảm 10% chạm trần 200.000 đ, tổng **11.670.000 đ**.
 6. Giữ chỗ, bấm Thanh toán, trả bằng thẻ test trên VNPay.
 7. **Chỉ ra:** C-09 "Đã xuất vé" với **8 số vé** (4 khách × 2 chặng), mỗi số 13 chữ số, đầu `738`. Mailpit có email vé tới đúng email liên hệ.
 
@@ -134,19 +134,21 @@ Ngày bay dùng "hôm nay + 7" trừ khi ghi khác. Giờ trên màn hình luôn
 2. Khách tạo một booking mới. **Chỉ ra:** đếm ngược 20 phút. Booking tạo trước đó vẫn giữ hạn cũ (BR-25: tham số đọc lúc tạo giao dịch).
 3. Đặt lại giá trị 15.
 
-### D10: báo cáo
+### D10: báo cáo OTA 3 lớp & đối soát
 
-1. Admin vào A-10 `/admin/reports`, kỳ là tháng này.
+1. Admin (hoặc `accountant@demo.local`) vào A-10 `/admin/reports`, kỳ là tháng này.
 2. **Chỉ ra:**
-   - **Dòng tiền:** tổng thu bằng tổng số đã trả ở D1, D2, D6, D8; tổng hoàn bằng số đã hoàn ở D7; doanh thu ròng = thu − hoàn;
-   - **Doanh số theo hãng:** chỉ đếm vé của chặng đang `ACTIVE`, nên vé đã đổi hoặc đã hoàn không còn tính;
+   - **Doanh thu đại lý (mặc định):** tách rõ Hoa hồng hãng bay + Phí dịch vụ đại lý − Voucher đại lý = **Doanh thu thuần đại lý**, và cột **Phải trả các hãng bay** luôn cộng đúng bằng GMV đã tất toán;
+   - **Đối soát & Doanh số:** chế độ *Đối soát hãng bay* khớp từng đồng với tổng *Phải trả các hãng bay* ở Tab 1; chế độ *Doanh số theo tuyến* thống kê chặng `ACTIVE`;
+   - **Dòng tiền cổng thanh toán (GMV):** tổng thu `CHARGE` − tổng hoàn `REFUND` qua VNPay;
    - **Tỉ lệ lấp đầy:** chuyến vừa đặt có tỉ lệ tăng.
 
-### D11: phân quyền
+### D11: phân quyền động & tìm kiếm nhanh Dashboard
 
 1. Đăng nhập khách, mở DevTools và gõ `await fetch("/api/admin/airports").then(r => r.status)`. **Chỉ ra:** `403`.
-2. Lấy mã booking của khách khác (VD booking của D1), mở `/bookings/{mã}` bằng tài khoản `customer@demo.local`. **Chỉ ra:** "Không tìm thấy đặt chỗ." (API trả 404, không phải 403, để không lộ việc mã đó có tồn tại).
-3. Staff mở `/admin/users`: báo không có quyền. Admin mở `/staff/bookings`: vào được (Admin kế thừa quyền Staff).
+2. Lấy mã booking của khách khác (VD booking của D1), mở `/bookings/{mã}` bằng tài khoản `customer@demo.local`. **Chỉ ra:** "Không tìm thấy đặt chỗ." (API trả 404).
+3. Đăng nhập `accountant@demo.local`: sidebar tự rút gọn còn đúng 2 mục (*Đặt chỗ*, *Báo cáo*). Admin vào `/admin/permissions` bỏ tick quyền `Báo cáo` của nhóm *Kế toán* → bên trình duyệt Kế toán tải lại thấy bị chặn ngay mà không cần đăng xuất.
+4. Vào `/admin/flights` tìm nhanh `VN213` không cần nhập ngày; vào `/staff/bookings` tìm đặt chỗ theo số CCCD hành khách.
 
 ---
 
@@ -168,6 +170,7 @@ node scripts/perf.mjs               # NFR-01
 | D5                           | `e2e/booking.spec.ts`                                         |
 | D6                           | `e2e/aftersales.spec.ts`                                      |
 | D7                           | `e2e/aftersales.spec.ts`, `e2e/staff.spec.ts`                 |
+| Nâng cấp OTA 1–5             | `e2e/ota-upgrade.spec.ts`                                     |
 
 NFR-01 đo ngày 2026-10-26 trên máy dev, stack Docker, 200 lượt mỗi API: tìm kiếm có p95 khoảng 11–16 ms (ngưỡng 1.000 ms), các API khác có p95 dưới 13 ms (ngưỡng 500 ms).
 

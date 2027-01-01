@@ -55,7 +55,8 @@ flowchart LR
 ```
 
 - C-12 (Tài khoản) dùng được cho mọi vai trò đã đăng nhập.
-- Sau khi đăng nhập, mỗi vai trò có trang mặc định riêng: Customer vào `/bookings`, Staff vào `/staff/bookings`, Admin vào `/admin/flights`. Nếu URL có tham số `next` thì quay về `next`.
+- Khu vực nội bộ dùng chung một giao diện `WorkspaceShell` có thanh sidebar phân nhóm (*Vận hành*, *Danh mục & Lịch bay*, *Kinh doanh*, *Quản trị*), tự ẩn/hiện theo danh sách quyền `user.permissions`.
+- Sau khi đăng nhập: Customer vào `/bookings`, tài khoản nội bộ vào màn hình đầu tiên trên sidebar mà nhóm của họ được cấp quyền (VD `STAFF` và `ADMIN` vào `/staff/bookings`, nhóm chỉ có `VOUCHER_MANAGE` vào `/admin/vouchers`). Nếu URL có tham số `next` thì quay về `next`.
 
 ---
 
@@ -108,12 +109,12 @@ Khi bấm "Giữ chỗ":
 
 | ID | Màn hình | Route | Nội dung | Thao tác → API |
 |---|---|---|---|---|
-| S-01 | Tra cứu booking | `/staff/bookings?q=&status=` | Ô tìm theo mã đặt chỗ, email hoặc số điện thoại; lọc theo trạng thái; bảng kết quả | `GET /staff/bookings` |
+| S-01 | Tra cứu booking | `/staff/bookings?q=&status=` | Ô tìm theo mã đặt chỗ, email, SĐT, họ tên hoặc số CCCD/hộ chiếu hành khách; lọc theo trạng thái; nút xoá bộ lọc; bảng kết quả | `GET /staff/bookings` |
 | S-02 | Chi tiết booking | `/staff/bookings/[code]` | Như C-09, thêm tài khoản đã đặt và toàn bộ lịch sử thu, hoàn, đổi | `GET /staff/bookings/{code}`. Gửi lại email vé → `POST /staff/bookings/{code}/resend-ticket-email` |
 | S-03 | Yêu cầu hoàn | `/staff/refunds?status=&source=` | Hàng đợi, cũ nhất trước: mã booking, chiều, nguồn, số tiền, trạng thái, thời điểm gửi | `GET /staff/refund-requests` |
 | S-04 | Chi tiết yêu cầu hoàn | `/staff/refunds/[id]` | Thông tin yêu cầu, tóm tắt booking, các lượt hoàn đã chạy, lỗi gần nhất | Xem bảng [S-04 thao tác](#s-04-thao-tác) bên dưới |
-| S-05 | Danh sách chuyến | `/staff/flights?from=&to=&date=&airline=&status=` | Lọc theo tuyến, ngày, hãng, trạng thái. Hiện tổng ghế và ghế còn | `GET /staff/flights` |
-| S-06 | Hành khách theo chuyến | `/staff/flights/[id]/passengers` | Manifest theo FR-72 | `GET /staff/flights/{id}/passengers` |
+| S-05 | Danh sách chuyến | `/staff/flights?q=&from=&to=&fromDate=&toDate=&airline=&status=&sort=` | Tìm nhanh theo số hiệu/tuyến/máy bay, lọc khoảng ngày kèm chip nhanh, sắp xếp, xoá bộ lọc. Hiện tổng ghế và ghế còn | `GET /staff/flights` |
+| S-06 | Hành khách theo chuyến | `/staff/flights/[id]/passengers` | Manifest theo FR-72 kèm loại/số giấy tờ định danh | `GET /staff/flights/{id}/passengers` |
 
 #### S-04 thao tác
 
@@ -128,16 +129,20 @@ Khi bấm "Giữ chỗ":
 
 | ID | Màn hình | Route | Nội dung | Thao tác → API |
 |---|---|---|---|---|
-| A-01 | Sân bay | `/admin/airports` | Bảng sân bay, kể cả sân bay ngừng kích hoạt. Form thêm và sửa | `GET`, `POST /admin/airports`; `PUT`, `DELETE /admin/airports/{code}` |
-| A-02 | Hãng bay | `/admin/airlines` | Bảng hãng bay. Form thêm và sửa, gồm cả mã số vé | `GET`, `POST /admin/airlines`; `PUT`, `DELETE /admin/airlines/{code}` |
+| A-01 | Sân bay | `/admin/airports` | Bảng sân bay kèm tìm nhanh, lọc trạng thái và xoá bộ lọc. Form thêm và sửa | `GET`, `POST /admin/airports`; `PUT`, `DELETE /admin/airports/{code}` |
+| A-02 | Hãng bay | `/admin/airlines` | Bảng hãng bay kèm hoa hồng đại lý (%), tìm nhanh, lọc trạng thái. Form thêm và sửa | `GET`, `POST /admin/airlines`; `PUT`, `DELETE /admin/airlines/{code}` |
 | A-03 | Chi tiết hãng | `/admin/airlines/[code]` | Tab "Gói giá" và tab "Bảng giá hành lý" | `.../fare-families`, `.../baggage-options` (TDD §8.7) |
-| A-04 | Chuyến bay | `/admin/flights` | Danh sách chuyến (dùng chung API với S-05), nút "Tạo chuyến" | `GET /staff/flights` |
-| A-05 | Tạo chuyến | `/admin/flights/new` | Form theo FR-90. Khoảng ngày chỉ gồm 1 ngày nghĩa là tạo chuyến lẻ. Sau khi chọn hãng, hiện các gói giá của hãng đó để nhập giá bán | `POST /admin/flights`, rồi hiện số chuyến được tạo và số ngày bị bỏ qua |
-| A-06 | Chi tiết chuyến | `/admin/flights/[id]` | Thông tin chuyến, ghế theo hạng (tổng và còn), giá theo gói, số booking. Có nút sửa, huỷ, xoá và link sang S-06 | Xem bảng [A-06 thao tác](#a-06-thao-tác) bên dưới |
-| A-07 | Voucher | `/admin/vouchers` | Bảng voucher (gồm cả số lượt đã dùng), form tạo và sửa | `GET`, `POST /admin/vouchers`; `PUT /admin/vouchers/{id}` |
-| A-08 | Tài khoản người dùng | `/admin/users?q=&role=` | Tìm tài khoản, tạo tài khoản Staff hoặc Admin, khoá và mở khoá | `GET`, `POST /admin/users`; `PATCH /admin/users/{id}/status` |
-| A-09 | Tham số hệ thống | `/admin/settings` | 8 tham số kèm khoảng hợp lệ, người sửa gần nhất và thời điểm sửa | `GET /admin/settings`; `PUT /admin/settings/{key}` |
-| A-10 | Báo cáo | `/admin/reports` | 3 tab: dòng tiền, doanh số vé, tỉ lệ lấp đầy. Mỗi tab có chọn khoảng ngày và cách nhóm | `GET /admin/reports/cash-flow`, `/sales`, `/load-factor` |
+| A-03b | Hạng ghế | `/admin/cabin-classes` | Quản lý hạng ghế động, hệ số giá, thứ tự hiển thị, tìm kiếm & lọc trạng thái | `GET`, `POST /admin/cabin-classes`; `PUT`, `DELETE /admin/cabin-classes/{code}` |
+| A-03c | Gói giá | `/admin/fare-families` | Quản lý tập trung toàn bộ gói giá kèm hệ số, quyền lợi, lọc hãng/hạng ghế/trạng thái/từ khoá | `GET /admin/fare-families`; `POST /admin/airlines/{code}/fare-families`; `PUT`, `DELETE /admin/fare-families/{id}` |
+| A-04 | Chuyến bay | `/admin/flights` | Danh sách chuyến dùng chung API với S-05 (tìm nhanh `q`, khoảng ngày, chip nhanh, sắp xếp, xoá bộ lọc), nút "Tạo chuyến" | `GET /staff/flights` |
+| A-05 | Tạo chuyến | `/admin/flights/new` | Form theo FR-90 có `Giá cơ sở (₫)` tự tính giá gợi ý `base_price × hệ số hạng × hệ số gói` (cho phép ghi đè tay) | `POST /admin/flights`, rồi hiện số chuyến được tạo và số ngày bị bỏ qua |
+| A-06 | Chi tiết chuyến | `/admin/flights/[id]` | Thông tin chuyến, giá cơ sở, ghế theo hạng động, giá theo gói, số booking. Có nút sửa, huỷ, xoá và link sang S-06 | Xem bảng [A-06 thao tác](#a-06-thao-tác) bên dưới |
+| A-07 | Voucher | `/admin/vouchers` | Bảng voucher kèm bên tài trợ (`AGENCY`/`AIRLINE`), phạm vi hãng, tìm nhanh & lọc; form tạo/sửa | `GET`, `POST /admin/vouchers`; `PUT`, `DELETE /admin/vouchers/{id}` |
+| A-08 | Tài khoản người dùng | `/admin/users?q=&roleId=&status=` | Tìm tài khoản, lọc theo nhóm động & trạng thái, tạo/sửa/khoá/xoá tài khoản | `GET`, `POST /admin/users`; `PUT`, `DELETE /admin/users/{id}`; `PATCH /admin/users/{id}/status` |
+| A-08b | Nhóm người dùng | `/admin/groups` | Quản lý nhóm người dùng nội bộ động (tạo, sửa, xoá nhóm không phải hệ thống) | `GET`, `POST /admin/roles`; `PUT`, `DELETE /admin/roles/{id}` |
+| A-08c | Phân quyền | `/admin/permissions` | Ma trận 14 chức năng × các nhóm nội bộ, tick lưu tức thì, khoá 3 quyền cốt lõi của Quản trị viên | `GET`, `PUT /admin/permissions` |
+| A-09 | Tham số hệ thống | `/admin/settings` | 11 tham số (gồm phí dịch vụ đại lý & khoảng đệm trùng lịch bay) kèm khoảng hợp lệ, người sửa gần nhất và thời điểm sửa | `GET /admin/settings`; `PUT /admin/settings/{key}` |
+| A-10 | Báo cáo | `/admin/reports` | 4 tab OTA: Doanh thu đại lý (mặc định), Đối soát hãng bay / Doanh số theo tuyến, Dòng tiền cổng thanh toán (GMV), Tỉ lệ lấp đầy (có xuất CSV & in) | `GET /admin/reports/agency-revenue`, `/airline-settlement`, `/sales`, `/cash-flow`, `/load-factor` |
 
 #### A-06 thao tác
 

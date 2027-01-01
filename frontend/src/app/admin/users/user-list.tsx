@@ -222,7 +222,7 @@ export default function UserList() {
 
       <Form
         action="/admin/users"
-        key={`${params.toString()}:${allRoles.length}`}
+        key={params.toString()}
         className="grid gap-16 sm:grid-cols-[1fr_200px_170px_auto] sm:items-end"
       >
         <Field
@@ -232,6 +232,7 @@ export default function UserList() {
           placeholder="Nhập email hoặc tên..."
         />
         <SelectField
+          key={`${roleIdParam}:${allRoles.length}`}
           label="Nhóm người dùng"
           name="roleId"
           defaultValue={roleIdParam}

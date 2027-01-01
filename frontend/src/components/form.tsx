@@ -104,14 +104,14 @@ export function Field({
 
   return (
     <div className="grid gap-6">
-      <label htmlFor={id} className="text-caption font-semibold text-ink-2">
-        {label}
+      <div className="flex items-center text-caption font-semibold text-ink-2">
+        <label htmlFor={id}>{label}</label>
         {input.required && (
           <span aria-hidden="true" className="ml-2 text-danger">
             *
           </span>
         )}
-      </label>
+      </div>
       <div className={inputBox(!!message)}>
         <input
           {...input}
@@ -176,14 +176,14 @@ export function SelectField({
 
   return (
     <div className="grid gap-6">
-      <label htmlFor={id} className="text-caption font-semibold text-ink-2">
-        {label}
+      <div className="flex items-center text-caption font-semibold text-ink-2">
+        <label htmlFor={id}>{label}</label>
         {select.required && (
           <span aria-hidden="true" className="ml-2 text-danger">
             *
           </span>
         )}
-      </label>
+      </div>
       <div className={inputBox(!!message)}>
         <select
           {...select}

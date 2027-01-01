@@ -22,13 +22,10 @@ test("Staff tra cứu booking và gửi lại email vé (UF-07)", async ({ page 
     { from: "SGN", to: "HAN", date: day(5), flight: "QH202" },
   ]);
 
-  // Customer không dùng được khu Staff: câu 403 của backend, vẫn có tiêu đề.
+  // Customer không dùng được khu Staff: WorkspaceShell chặn bằng màn hình Không có quyền truy cập.
   await page.goto("/staff/bookings");
   await expect(page.getByRole("heading", { level: 1 })).toHaveText(
-    "Tra cứu đặt chỗ.",
-  );
-  await expect(page.getByRole("alert").first()).toContainText(
-    "Bạn không có quyền thực hiện thao tác này",
+    "Không có quyền truy cập.",
   );
 
   await loginStaff(page);
@@ -39,9 +36,10 @@ test("Staff tra cứu booking và gửi lại email vé (UF-07)", async ({ page 
   );
 
   // S-01 (FR-70): mã gõ chữ thường vẫn khớp.
-  await field(page, "Mã đặt chỗ, email hoặc số điện thoại").fill(
-    code.toLowerCase(),
-  );
+  await field(
+    page,
+    "Mã đặt chỗ, liên hệ hoặc hành khách (tên, CCCD/hộ chiếu)",
+  ).fill(code.toLowerCase());
   await page.getByRole("button", { name: "Tìm", exact: true }).click();
   const rows = page
     .getByRole("table", { name: "Kết quả tra cứu" })
@@ -69,14 +67,15 @@ test("Staff tra cứu booking và gửi lại email vé (UF-07)", async ({ page 
   );
 
   // S-05 (APP_FLOW §2.2): ô "Trạng thái" để trống vẫn lọc đúng; giờ theo sân bay dù trình duyệt ở New York.
-  await nav.getByRole("link", { name: "Chuyến bay" }).click();
+  await nav.getByRole("link", { name: "Hành khách chuyến bay" }).click();
   await field(page, "Điểm đi").selectOption("HAN");
   await field(page, "Điểm đến").selectOption("SGN");
-  await field(page, "Ngày bay").fill(day(3));
+  await field(page, "Từ ngày").fill(day(3));
+  await field(page, "Đến ngày").fill(day(3));
   await field(page, "Hãng bay").selectOption("QH");
   await page.getByRole("button", { name: "Lọc", exact: true }).click();
   await expect(page).toHaveURL(
-    `/staff/flights?from=HAN&to=SGN&date=${day(3)}&airline=QH&status=`,
+    new RegExp(`/staff/flights\\?.*from=HAN.*to=SGN.*fromDate=${day(3)}.*toDate=${day(3)}.*airline=QH`),
   );
   const flight = page.getByRole("row", { name: /QH201/ });
   await expect(flight).toContainText(`10:00 ${dmy(day(3))}`);

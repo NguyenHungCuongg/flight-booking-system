@@ -775,15 +775,15 @@ Sân bay quốc tế:
 | TPE | Taoyuan | Đài Bắc | TW | `Asia/Taipei` |
 | CAN | Bạch Vân | Quảng Châu | CN | `Asia/Shanghai` |
 
-### 8.2 Hãng bay (`V101__seed_airlines.sql`)
+### 8.2 Hãng bay (`V101__seed_airlines.sql`, cập nhật hoa hồng ở `V107__seed_ota_upgrade.sql`)
 
-| Mã | Tên | Mã số vé |
-|---|---|---|
-| VN | Vietnam Airlines | 738 |
-| VJ | Vietjet Air | 978 |
-| QH | Bamboo Airways | 926 |
-| SQ | Singapore Airlines | 618 |
-| TG | Thai Airways | 217 |
+| Mã | Tên | Mã số vé | Hoa hồng đại lý (%) |
+|---|---|---|---|
+| VN | Vietnam Airlines | 738 | 5,00% |
+| VJ | Vietjet Air | 978 | 4,00% |
+| QH | Bamboo Airways | 926 | 6,00% |
+| SQ | Singapore Airlines | 618 | 7,00% |
+| TG | Thai Airways | 217 | 6,50% |
 
 ### 8.3 Gói giá (`V102__seed_fare_families.sql`)
 
@@ -809,22 +809,35 @@ Cột "Hệ số" chỉ dùng khi sinh giá bán ở mục 8.6.
 
 **Hành lý:** mỗi hãng có 4 mức 15, 20, 25, 30 kg. Hãng nội địa có giá lần lượt 250.000, 350.000, 450.000, 550.000. Hãng quốc tế gấp đôi.
 
-**Voucher:**
+**Voucher (`V104`, bổ sung voucher hãng ở `V107`):**
 
-| Mã | Loại | Giá trị | Mức giảm tối đa | Đơn tối thiểu | Lượt | Hiệu lực |
-|---|---|---|---|---|---|---|
-| `WELCOME10` | PERCENT | 10% | 200.000 | 0 | Không giới hạn | 1 năm từ ngày seed |
-| `SALE100K` | FIXED | 100.000 | — | 1.000.000 | 100 | 3 tháng từ ngày seed |
+| Mã | Bên tài trợ | Phạm vi hãng | Loại | Giá trị | Mức giảm tối đa | Đơn tối thiểu | Lượt | Hiệu lực |
+|---|---|---|---|---|---|---|---|---|
+| `WELCOME10` | `AGENCY` | Toàn sàn | PERCENT | 10% | 200.000 | 0 | Không giới hạn | 1 năm từ ngày seed |
+| `SALE100K` | `AGENCY` | Toàn sàn | FIXED | 100.000 | — | 1.000.000 | 100 | 3 tháng từ ngày seed |
+| `VN150K` | `AIRLINE` | `VN` | FIXED | 150.000 | — | 1.000.000 | 200 | 6 tháng từ ngày seed |
+| `VJ100K` | `AIRLINE` | `VJ` | FIXED | 100.000 | — | 800.000 | 200 | 6 tháng từ ngày seed |
 
 ### 8.5 Tài khoản mẫu (`V105__seed_accounts.sql`)
 
-| Email | Vai trò | Mật khẩu |
+| Email | Nhóm người dùng (`roles.code`) | Mật khẩu |
 |---|---|---|
-| `admin@demo.local` | ADMIN | `Demo@1234` |
-| `staff@demo.local` | STAFF | `Demo@1234` |
-| `customer@demo.local` | CUSTOMER | `Demo@1234` |
+| `admin@demo.local` | `ADMIN` (Quản trị viên — đủ 14 quyền) | `Demo@1234` |
+| `staff@demo.local` | `STAFF` (Nhân viên vận hành — 3 quyền vận hành) | `Demo@1234` |
+| `accountant@demo.local` | `ACCOUNTANT` (Kế toán — `REPORT_VIEW`, `BOOKING_MANAGE`) | `Demo@1234` |
+| `customer@demo.local` | `CUSTOMER` (Khách hàng) | `Demo@1234` |
 
 Migration chỉ lưu hash BCrypt của mật khẩu, sinh lúc viết migration.
+
+### 8.7 Migration nâng cấp OTA (`V2`–`V5`) và seed bổ sung (`V107`)
+
+Sau `V1__init.sql`, schema được mở rộng theo 4 migration (chi tiết thiết kế tại `docs/superpowers/specs/2026-12-30-cap-nhat-nghiep-vu-ota-design.md`):
+
+- **`V2__dynamic_rbac.sql`:** thêm `roles`, `permissions` (14 quyền chuẩn), `role_permissions`; thay `users.role` bằng `users.role_id REFERENCES roles(id)`.
+- **`V3__dynamic_cabin_and_pricing_multipliers.sql`:** thêm `cabin_classes` (4 hạng khởi tạo kèm `price_multiplier`, `display_order`); chuyển `fare_families.cabin_class`, `flight_cabins.cabin_class`, `booking_journeys.cabin_class` sang FK `REFERENCES cabin_classes(code)`; thêm `fare_families.(price_multiplier, benefits)`, `flights.base_price`, `booking_journeys.(cabin_class_name, benefits)`.
+- **`V4__passenger_identity_and_overlap.sql`:** thay `passengers.passport_number` bằng `passengers.(id_type, id_number)` với chỉ mục `ix_passengers_identity (id_type, id_number)`; thêm tham số `booking.passenger_overlap_buffer_minutes = '60'`.
+- **`V5__ota_economics_vouchers_ledger.sql`:** thêm `airlines.commission_rate`, tham số `pricing.service_fee_domestic` (`50000`) & `pricing.service_fee_international` (`100000`), `vouchers.(funded_by, airline_code)`, cột snapshot tài chính trên `bookings` & `booking_journeys`, `refund_requests.active_fare_total`, và bảng sổ hạch toán bất biến `financial_entries` với ràng buộc `CHECK (agency_net_revenue + airline_net_payable = customer_net_amount)`.
+- **`V107__seed_ota_upgrade.sql`:** cập nhật `commission_rate` cho 5 hãng mẫu, điền `price_multiplier` + `benefits` cho các gói giá mẫu, điền `flights.base_price` cho 1.200 chuyến của `V106`, và thêm 2 voucher do hãng tài trợ (`VN150K`, `VJ100K`).
 
 ### 8.6 Chuyến bay (`V106__seed_flights.sql`)
 

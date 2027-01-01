@@ -91,7 +91,7 @@ test("khứ hồi 2 bước, lọc và sắp xếp ở client, BR-04, rồi sang
 
   // Bước 1: QH201 hạ cánh 12:10.
   const qh = page.getByRole("article", { name: "Bamboo Airways QH201" });
-  await qh.getByRole("button", { name: "Chọn", exact: true }).click();
+  await qh.getByRole("button", { name: "Xem gói vé", exact: true }).click();
   await qh.getByRole("button", { name: "Chọn gói Economy Saver" }).click();
   await expect(page).toHaveURL(/&out=\d+&outFare=\d+$/);
   await expect(page.getByRole("heading", { level: 1 })).toHaveText(
@@ -127,7 +127,7 @@ test("khứ hồi 2 bước, lọc và sắp xếp ở client, BR-04, rồi sang
   );
 
   const vj = page.getByRole("article", { name: "Vietjet Air VJ122" });
-  await vj.getByRole("button", { name: "Chọn", exact: true }).click();
+  await vj.getByRole("button", { name: "Xem gói vé", exact: true }).click();
   await vj.getByRole("button", { name: "Chọn gói Eco" }).click();
   // Chưa đăng nhập: /checkout chuyển về đăng nhập, lựa chọn đã nằm trong sessionStorage.
   await expect(page).toHaveURL("/login?next=%2Fcheckout");

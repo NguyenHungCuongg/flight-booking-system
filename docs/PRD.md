@@ -527,9 +527,13 @@ Các con số in nghiêng kèm tên tham số (VD *3 giờ* `booking.min_hours_b
 
 | Mã | Quy tắc |
 |---|---|
-| BR-110 | Dòng tiền tính theo thời điểm hoàn tất giao dịch, giờ Việt Nam. Tổng thu = tổng các lượt thu thành công. Tổng hoàn = tổng các lượt hoàn thành công (kể cả hoàn thủ công). Doanh thu ròng = tổng thu − tổng hoàn. |
-| BR-111 | Doanh số vé gồm số vé và tổng giá vé của các vé đã xuất trong kỳ và thuộc chặng đang `ACTIVE`. Nhóm theo hãng khai thác, hoặc theo tuyến (sân bay đi – sân bay đến của chặng). |
+| BR-110 | Dòng tiền cổng thanh toán (GMV) tính theo thời điểm hoàn tất giao dịch, giờ Việt Nam. Tổng thu = tổng lượt `CHARGE` thành công; tổng hoàn = tổng lượt `REFUND` thành công (kể cả hoàn thủ công); dòng tiền ròng qua cổng = tổng thu − tổng hoàn (phân biệt với doanh thu thuần đại lý). |
+| BR-111 | Doanh số vé theo tuyến gồm số vé và tổng giá vé của các vé đã xuất trong kỳ và thuộc chặng đang `ACTIVE`. |
 | BR-112 | Tỉ lệ lấp đầy của một chuyến = (tổng ghế − ghế còn) / tổng ghế, tính cho các chuyến `SCHEDULED` cất cánh trong kỳ. Ghế đang giữ chỗ cũng được tính là đã lấp. |
+| BR-113 | **Kế toán OTA 3 lớp (`financial_entries`):** mọi sự kiện tất toán (`ISSUANCE`, `RESCHEDULE`, `REFUND_CUSTOMER`, `REFUND_CANCELLED`) ghi bút toán bất biến theo thời điểm phát sinh sự kiện (giờ Việt Nam) thoả mãn tuyệt đối `agency_net_revenue + airline_net_payable = customer_net_amount`. Hoa hồng hãng bay tính trên giá vé thực sau giảm của hãng (`max(0, fare − airline_discount)`). Phí dịch vụ đại lý tính trên mỗi khách chiếm ghế mỗi chiều (`pricing.service_fee_domestic` / `pricing.service_fee_international`), không hoàn khi khách tự huỷ (`CUSTOMER`), hoàn 100% khi hãng huỷ chuyến (`FLIGHT_CANCELLED`). |
+| BR-114 | **Voucher theo bên tài trợ:** `AGENCY` (đại lý chịu chi phí, phạm vi toàn sàn hoặc 1 hãng, tính trên `fare + baggage + service_fee`) và `AIRLINE` (bắt buộc gắn 1 hãng bay, hãng chịu chi phí, chỉ tính trên `fare` của chiều thuộc hãng đó và không làm giảm phí dịch vụ hay công nợ hãng khác). |
+| BR-115 | **Định danh & chống trùng lịch bay:** mọi hành khách bắt buộc khai giấy tờ định danh chuẩn `(id_type, id_number)` (`CCCD` 12 số hoặc `PASSPORT` cho người lớn nội địa; `BIRTH_CERT`/`CCCD`/`PASSPORT` cho trẻ em/em bé nội địa; `PASSPORT` còn hạn ≥ 6 tháng cho quốc tế). Hệ thống chặn 2 chặng bay chồng lấn hoặc cách nhau dưới `booking.passenger_overlap_buffer_minutes` của cùng 1 hành khách trên các booking/chiều khác nhau (`409 PASSENGER_SCHEDULE_CONFLICT`), không phân biệt tài khoản đặt; khác hành khách vẫn đặt trùng giờ trên cùng 1 tài khoản bình thường. |
+| BR-116 | **Phân quyền động & hạng ghế/giá động:** vai trò nội bộ và ma trận 14 quyền quản trị được cấu hình động, áp dụng tức thì trên mọi request đang có phiên mà không cần đăng xuất; 3 quyền cốt lõi của nhóm `ADMIN` được khoá cứng và chặn mọi hành vi leo thang đặc quyền. Hạng ghế (`cabin_classes`) là danh mục động có hệ số giá; giá gợi ý chuyến bay = `roundHalfUp(base_price × cabin_multiplier × fare_multiplier / 1000) × 1000` (cho phép ghi đè tay). |
 
 ---
 
@@ -542,8 +546,11 @@ Admin đổi được tham số qua FR-111. Giá trị mới áp dụng cho giao
 | `booking.hold_minutes` | 15 | 5–60 | Thời gian giữ chỗ, đồng thời là hạn thanh toán đổi chuyến (phút) | BR-40, BR-41, BR-73 |
 | `booking.min_hours_before_departure` | 3 | 0–72 | Không bán chuyến cất cánh trong vòng N giờ tới | BR-01 |
 | `booking.max_seated_passengers` | 9 | 1–9 | Số khách chiếm ghế tối đa trong một booking | BR-11 |
+| `booking.passenger_overlap_buffer_minutes` | 60 | 0–360 | Khoảng đệm tối thiểu giữa hai chuyến bay khác chiều/booking của cùng một hành khách (phút) | BR-115 |
 | `pricing.child_percent` | 90 | 0–100 | Giá vé trẻ em, tính theo % giá người lớn | BR-21 |
 | `pricing.infant_percent` | 10 | 0–100 | Giá vé em bé, tính theo % giá người lớn | BR-21 |
+| `pricing.service_fee_domestic` | 50000 | 0–500000 | Phí dịch vụ xuất vé đại lý cho chiều nội địa, mỗi khách chiếm ghế (VND) | BR-113 |
+| `pricing.service_fee_international` | 100000 | 0–1000000 | Phí dịch vụ xuất vé đại lý cho chiều quốc tế, mỗi khách chiếm ghế (VND) | BR-113 |
 | `aftersales.min_hours_before_departure` | 24 | 0–168 | Hạn chót để hoàn hoặc đổi: trước giờ cất cánh N giờ | BR-51 |
 | `search.min_connection_minutes` | 60 | 30–600 | Thời gian nối chuyến tối thiểu (phút) | BR-03 |
 | `search.max_connection_minutes` | 720 | 60–1440 | Thời gian nối chuyến tối đa (phút). Phải lớn hơn giá trị tối thiểu | BR-03 |
@@ -595,7 +602,7 @@ Các kịch bản dùng dữ liệu mẫu trong [Backend Schema §8](BACKEND_SCH
 - VNPay chạy ở môi trường sandbox. IPN cần một URL công khai, khi dev thì dùng tunnel (xem [TDD §6.3](TDD.md#63-thanh-toán-vnpay)).
 - Backend chỉ chạy một instance. Job định kỳ và cache tham số dựa vào giả định này.
 - Email gửi qua SMTP. Môi trường dev dùng Mailpit để xem email.
-- Phân quyền theo vai trò cố định, không có phân quyền chi tiết theo từng chức năng.
+- Phân quyền nội bộ động theo nhóm người dùng (`roles`) và ma trận 14 quyền (`permissions` / `role_permissions`); tài khoản khách hàng (`CUSTOMER`) tách riêng khỏi khu vực quản trị.
 
 ## 11. Giới hạn đã biết
 

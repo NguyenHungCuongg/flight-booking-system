@@ -1,6 +1,6 @@
 import { expect, test, type Browser, type Page } from "@playwright/test";
 import type { Schemas } from "../src/lib/api";
-import { csrfHeaders, day, field, paidReturn, register } from "./helpers";
+import { csrfHeaders, day, field, paidReturn, register, uniqueCccd } from "./helpers";
 
 // Kịch bản demo D1, D2, D4, D8–D11 của PRD §7 (D3, D5, D6, D7 nằm ở booking, flight-search, aftersales, staff).
 // Chạy trong project "demo" sau mọi spec khác và tuần tự (playwright.config.ts): D9 đổi tham số dùng chung, D10 so
@@ -12,16 +12,17 @@ type Passenger = Schemas["PassengerRequest"];
 
 const MAILPIT = process.env.MAILPIT_URL ?? "http://localhost:8025";
 
-const adult: Passenger = {
+const adult = (idNumber = uniqueCccd()): Passenger => ({
   type: "ADULT",
   lastName: "PHAM",
   firstName: "THU HA",
   gender: "FEMALE",
   dateOfBirth: "1992-03-04",
-  nationality: null,
-  passportNumber: null,
-  passportExpiry: null,
-} as unknown as Passenger;
+  idType: "CCCD",
+  idNumber,
+  nationality: undefined,
+  passportExpiry: undefined,
+});
 
 async function login(page: Page, email: string, home: string | RegExp) {
   await page.context().clearCookies();
@@ -71,12 +72,13 @@ async function hold(
   email: string,
   journeys: Schemas["JourneyRequest"][],
   voucherCode = "",
+  idNumber = uniqueCccd(),
 ) {
   return page.request.post("/api/bookings", {
     headers: await csrfHeaders(page),
     data: {
       journeys,
-      passengers: [adult],
+      passengers: [adult(idNumber)],
       baggage: [],
       contact: { name: "Phạm Thu Hà", email, phone: "0912345678" },
       voucherCode,
@@ -156,6 +158,7 @@ async function newFlight(admin: Page, date: string, seats: number) {
         "SUNDAY",
       ],
       aircraftModel: "Airbus A321",
+      basePrice: 1_000_000,
       cabins: [{ cabinClass: "ECONOMY", totalSeats: seats }],
       fares: fares
         .filter((f) => f.cabinClass === "ECONOMY" && f.active)
@@ -183,23 +186,24 @@ test("D1: khứ hồi 4 khách, hành lý, WELCOME10, thanh toán ra 8 số vé 
   ]) {
     await expect(page.getByRole("heading", { level: 1 })).toHaveText(step);
     const it = page.getByRole("article", { name: card, exact: true });
-    await it.getByRole("button", { name: "Chọn", exact: true }).click();
+    await it.getByRole("button", { name: "Xem gói vé", exact: true }).click();
     await it.getByRole("button", { name: "Chọn gói Economy Classic" }).click();
   }
   await expect(page).toHaveURL("/checkout");
 
   const people = [
-    ["Người lớn 1", "nguyen", "van an", "Nam", "1985-01-10"],
-    ["Người lớn 2", "tran", "thi binh", "Nữ", "1987-02-20"],
-    ["Trẻ em 1", "nguyen", "minh chau", "Nữ", "2018-06-01"],
-    ["Em bé 1", "nguyen", "gia bao", "Nam", day(-300)],
+    ["Người lớn 1", "nguyen", "van an", "Nam", "1985-01-10", "Số CCCD", uniqueCccd()],
+    ["Người lớn 2", "tran", "thi binh", "Nữ", "1987-02-20", "Số CCCD", uniqueCccd()],
+    ["Trẻ em 1", "nguyen", "minh chau", "Nữ", "2018-06-01", "Số giấy khai sinh / Mã định danh", `GKS${uniqueCccd().slice(-7)}`],
+    ["Em bé 1", "nguyen", "gia bao", "Nam", day(-300), "Số giấy khai sinh / Mã định danh", `GKS${uniqueCccd().slice(-7)}`],
   ] as const;
-  for (const [legend, last, first, gender, dob] of people) {
+  for (const [legend, last, first, gender, dob, idLabel, idNumber] of people) {
     const g = page.getByRole("group", { name: legend, exact: true });
     await field(g, "Họ").fill(last);
     await field(g, "Tên đệm và tên").fill(first);
     await field(g, "Giới tính").selectOption({ label: gender });
     await field(g, "Ngày sinh").fill(dob);
+    await field(g, idLabel).fill(idNumber);
   }
   // 20 kg (350.000 đ) cho người lớn 1, chỉ chiều đi.
   await page
@@ -209,11 +213,12 @@ test("D1: khứ hồi 4 khách, hành lý, WELCOME10, thanh toán ra 8 số vé 
   await field(page, "Mã giảm giá").fill("WELCOME10");
   await page.getByRole("button", { name: "Áp dụng" }).click();
 
-  // Mỗi chiều 2 × 1.870.000 + 1.683.000 + 187.000 = 5.610.000; + 350.000 hành lý; WELCOME10 chạm trần 200.000.
+  // Mỗi chiều 2 × 1.870.000 + 1.683.000 + 187.000 = 5.610.000; + 350.000 hành lý; + 300.000 phí dịch vụ đại lý (3 khách có ghế × 2 chiều × 50.000); WELCOME10 chạm trần 200.000.
   const prices = page.getByRole("region", { name: "Bảng giá" });
+  await expect(prices).toContainText("Phí dịch vụ đại lý");
   await expect(prices).toContainText("Giảm giá WELCOME10");
   await expect(prices.getByRole("definition").last()).toHaveText(
-    "11.370.000 đ",
+    "11.670.000 đ",
   );
   await page.getByRole("button", { name: "Giữ chỗ", exact: true }).click();
   await expect(page).toHaveURL(/\/bookings\/[A-Z0-9]{6}$/);
@@ -224,14 +229,14 @@ test("D1: khứ hồi 4 khách, hành lý, WELCOME10, thanh toán ra 8 số vé 
     route.fulfill({ contentType: "text/html", body: "<h1>VNPay sandbox</h1>" }),
   );
   await page.getByRole("button", { name: /^Thanh toán/ }).click();
-  await expect(page).toHaveURL(/vnp_Amount=1137000000/);
+  await expect(page).toHaveURL(/vnp_Amount=1167000000/);
   await page.goto(paidReturn(page.url()));
   await expect(page).toHaveURL(`/bookings/${code}?payment=success`);
   await expect(page.getByText("Đã xuất vé", { exact: true })).toBeVisible();
 
   const b = await detail(page, code);
   expect(b.status).toBe("ISSUED");
-  expect(b.totalAmount).toBe(11_370_000);
+  expect(b.totalAmount).toBe(11_670_000);
   // BR-33: mức giảm chia cho hai chiều, cộng lại đúng 200.000.
   expect(b.journeys.map((j) => j.direction)).toEqual(["OUTBOUND", "RETURN"]);
   expect(b.journeys.every((j) => j.discount > 0)).toBe(true);
@@ -258,7 +263,7 @@ test("D2: nối chuyến HAN→SGN→PQC cùng hãng, mỗi khách 2 số vé", 
     name: "Vietnam Airlines VN213 + VN1825",
     exact: true,
   });
-  await expect(it).toContainText("1 điểm dừng, SGN");
+  await expect(it).toContainText("1 điểm dừng tại SGN");
   // Không có hành trình nối chuyến khác hãng (BR-02).
   const { itineraries } = (await (
     await page.request.get(
@@ -268,7 +273,7 @@ test("D2: nối chuyến HAN→SGN→PQC cùng hãng, mỗi khách 2 số vé", 
   for (const i of itineraries) {
     expect(new Set(i.segments.map((s) => s.airline.code)).size).toBe(1);
   }
-  await it.getByRole("button", { name: "Chọn", exact: true }).click();
+  await it.getByRole("button", { name: "Xem gói vé", exact: true }).click();
   await it.getByRole("button", { name: "Chọn gói Economy Lite" }).click();
   await expect(page).toHaveURL("/checkout");
 
@@ -277,6 +282,7 @@ test("D2: nối chuyến HAN→SGN→PQC cùng hãng, mỗi khách 2 số vé", 
   await field(g, "Tên đệm và tên").fill("van binh");
   await field(g, "Giới tính").selectOption({ label: "Nam" });
   await field(g, "Ngày sinh").fill("1988-08-08");
+  await field(g, "Số CCCD").fill(uniqueCccd());
   await page.getByRole("button", { name: "Giữ chỗ", exact: true }).click();
   await expect(page).toHaveURL(/\/bookings\/[A-Z0-9]{6}$/);
   const code = page.url().slice(-6);
@@ -304,7 +310,7 @@ test("D4: hai khách cùng giữ ghế cuối, chỉ một người được", a
   page,
   browser,
 }) => {
-  await login(page, "admin@demo.local", "/admin/flights");
+  await login(page, "admin@demo.local", "/staff/bookings");
   const flight = await newFlight(page, day(25), 1);
 
   const [a, b] = [await otherPage(browser), await otherPage(browser)];
@@ -336,7 +342,7 @@ test("D8: huỷ chuyến huỷ booking chờ thanh toán, tạo yêu cầu hoàn
 }) => {
   test.slow();
   const date = day(26);
-  await login(page, "admin@demo.local", "/admin/flights");
+  await login(page, "admin@demo.local", "/staff/bookings");
   const flight = await newFlight(page, date, 50);
   const q = {
     from: "HAN",
@@ -382,7 +388,7 @@ test("D8: huỷ chuyến huỷ booking chờ thanh toán, tạo yêu cầu hoàn
           fare: "Eco",
         }),
       ],
-      passengers: [adult],
+      passengers: [adult()],
       baggage: [],
       contact: {
         name: "Phạm Thu Hà",
@@ -427,7 +433,7 @@ test("D9: đổi booking.hold_minutes chỉ áp dụng cho booking tạo sau đ�
   page,
   browser,
 }) => {
-  await login(page, "admin@demo.local", "/admin/flights");
+  await login(page, "admin@demo.local", "/staff/bookings");
   const settings = (await (
     await page.request.get("/api/admin/settings")
   ).json()) as Schemas["Setting"][];
@@ -477,7 +483,7 @@ test("D9: đổi booking.hold_minutes chỉ áp dụng cho booking tạo sau đ�
 test("Chính sách: đổi booking.hold_minutes thì trang hoàn đổi hiện số mới", async ({
   page,
 }) => {
-  await login(page, "admin@demo.local", "/admin/flights");
+  await login(page, "admin@demo.local", "/staff/bookings");
   const settings = (await (
     await page.request.get("/api/settings/public")
   ).json()) as Record<string, number>;
@@ -506,7 +512,7 @@ test("D10: báo cáo dòng tiền và doanh số tăng đúng theo booking vừa
   page,
   browser,
 }) => {
-  await login(page, "admin@demo.local", "/admin/flights");
+  await login(page, "admin@demo.local", "/staff/bookings");
   const period = `from=${day(0)}&to=${day(0)}`;
   const report = async () => {
     const cash = (await (
@@ -594,6 +600,6 @@ test("D11: Customer gọi API admin nhận 403, mở booking của người khá
   await login(page, "staff@demo.local", "/staff/bookings");
   expect((await page.request.get("/api/staff/bookings")).status()).toBe(200);
   expect((await page.request.get("/api/admin/airports")).status()).toBe(403);
-  await login(page, "admin@demo.local", "/admin/flights");
+  await login(page, "admin@demo.local", "/staff/bookings");
   expect((await page.request.get("/api/staff/bookings")).status()).toBe(200);
 });
