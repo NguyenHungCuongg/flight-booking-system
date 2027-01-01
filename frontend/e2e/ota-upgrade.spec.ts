@@ -62,8 +62,19 @@ test("OTA-1: phân quyền động — tạo nhóm, cấp quyền, sidebar thu g
         .filter({ hasText: permName })
         .getByRole("checkbox", { name: new RegExp(roleName) });
 
-    await grantBox("Quản lý mã giảm giá").check();
-    await grantBox("Xem báo cáo doanh thu & đối soát").check();
+    const waitPermissionPut = () =>
+      page.waitForResponse(
+        (r) =>
+          r.url().includes("/api/admin/permissions") &&
+          r.request().method() === "PUT" &&
+          r.ok(),
+      );
+
+    await Promise.all([waitPermissionPut(), grantBox("Quản lý mã giảm giá").check()]);
+    await Promise.all([
+      waitPermissionPut(),
+      grantBox("Xem báo cáo doanh thu & đối soát").check(),
+    ]);
 
     // 3. Tạo tài khoản thuộc nhóm mới
     const headers = await csrfHeaders(page);
@@ -94,8 +105,11 @@ test("OTA-1: phân quyền động — tạo nhóm, cấp quyền, sidebar thu g
     await promoPage.goto("/admin/reports");
     await expect(promoPage.getByRole("heading", { level: 1 })).toHaveText("Báo cáo & Đối soát OTA.");
 
-    // 5. Admin thu hồi REPORT_VIEW -> tài khoản đang giữ session tải lại trang thấy bị chặn ngay (Review Focus #1)
-    await grantBox("Xem báo cáo doanh thu & đối soát").uncheck();
+    // 5. Admin thu hồi REPORT_VIEW -> chờ PUT hoàn tất rồi reload: tài khoản bị chặn ngay (Review Focus #1)
+    await Promise.all([
+      waitPermissionPut(),
+      grantBox("Xem báo cáo doanh thu & đối soát").uncheck(),
+    ]);
     await promoPage.reload();
     await expect(promoPage.getByRole("heading", { level: 1 })).toHaveText("Không có quyền truy cập.");
     expect((await promoPage.request.get("/api/admin/reports/agency-revenue?from=2026-01-01&to=2026-01-01&groupBy=DAY")).status()).toBe(403);
@@ -318,10 +332,10 @@ test("OTA-3: định danh hành khách CCCD và chặn chồng lịch bay cùng 
   expect(differentPerson.status(), await differentPerson.text()).toBe(201);
 });
 
-test("OTA-4 & OTA-5: voucher hãng VN150K, báo cáo đối soát 3 lớp khớp tuyệt đối và tìm nhanh Dashboard", async ({
+test("OTA-4 & OTA-5: voucher hãng VN150K, hoàn vé + báo cáo đối soát 3 lớp khớp tuyệt đối và tìm nhanh Dashboard", async ({
   page,
 }) => {
-  test.slow();
+  test.setTimeout(180_000);
   const d = day(14);
   const cccd = uniqueCccd();
   const email = await register(page);
@@ -369,41 +383,87 @@ test("OTA-4 & OTA-5: voucher hãng VN150K, báo cáo đối soát 3 lớp khớp
   await page.goto(paidReturn(paymentUrl));
   await expect(page).toHaveURL(`/bookings/${code}?payment=success`);
 
-  // 2. Admin kiểm tra báo cáo Doanh thu đại lý và Đối soát hãng bay cân bằng tuyệt đối
+  // 2. Khách gửi yêu cầu hoàn vé (gói Economy Classic cho phép hoàn) -> Admin duyệt & xác nhận hoàn thủ công
+  const refundRes = await page.request.post(
+    `/api/bookings/${code}/journeys/OUTBOUND/refund-requests`,
+    { headers, data: { reason: "Kiểm thử đối soát sau hoàn vé OTA" } },
+  );
+  expect(refundRes.ok(), await refundRes.text()).toBe(true);
+  const refundId = ((await refundRes.json()) as { id: number }).id;
+
+  // 3. Admin kiểm tra báo cáo Doanh thu đại lý và Đối soát hãng bay cân bằng tuyệt đối cả trước và sau hoàn vé
   await loginAs(page, "admin@demo.local");
+  const adminHeaders = await csrfHeaders(page);
   const today = day(0);
-  const agencyRes = (await (
-    await page.request.get(`/api/admin/reports/agency-revenue?from=${today}&to=${today}&groupBy=DAY`)
-  ).json()) as Schemas["AgencyRevenueReport"];
-  const settleRes = (await (
-    await page.request.get(`/api/admin/reports/airline-settlement?from=${today}&to=${today}`)
-  ).json()) as Schemas["AirlineSettlementReport"];
-  expect(agencyRes.totalAgencyNetRevenue + agencyRes.totalAirlinePayable).toBe(agencyRes.totalSettledGmv);
-  expect(settleRes.totalNetPayable).toBe(agencyRes.totalAirlinePayable);
-  expect(agencyRes.totalSettledGmv).toBeGreaterThan(0);
+  const assertReconciled = async () => {
+    const agencyRes = (await (
+      await page.request.get(`/api/admin/reports/agency-revenue?from=${today}&to=${today}&groupBy=DAY`)
+    ).json()) as Schemas["AgencyRevenueReport"];
+    const settleRes = (await (
+      await page.request.get(`/api/admin/reports/airline-settlement?from=${today}&to=${today}`)
+    ).json()) as Schemas["AirlineSettlementReport"];
+    expect(agencyRes.totalAgencyNetRevenue + agencyRes.totalAirlinePayable).toBe(
+      agencyRes.totalSettledGmv,
+    );
+    expect(settleRes.totalNetPayable).toBe(agencyRes.totalAirlinePayable);
+    return { agencyRes, settleRes };
+  };
+
+  const beforeRefund = await assertReconciled();
+  expect(beforeRefund.agencyRes.totalSettledGmv).toBeGreaterThan(0);
+
+  // Duyệt yêu cầu hoàn (sandbox trả 502 PAYMENT_GATEWAY_ERROR trên charge tự ký và lưu trạng thái APPROVED)
+  // rồi xác nhận hoàn thủ công -> COMPLETED.
+  const approveRes = await page.request.post(`/api/staff/refund-requests/${refundId}/approve`, {
+    headers: adminHeaders,
+  });
+  expect([200, 502]).toContain(approveRes.status());
+  const approvedBody = (await approveRes.json()) as { status?: string; code?: string };
+  if (approveRes.status() === 502 || approvedBody.status === "APPROVED") {
+    const manualRes = await page.request.post(
+      `/api/staff/refund-requests/${refundId}/mark-manual`,
+      { headers: adminHeaders, data: { note: "Hoàn thủ công kiểm thử OTA-4" } },
+    );
+    expect(manualRes.ok(), await manualRes.text()).toBe(true);
+  }
+  const afterRefund = await assertReconciled();
+  expect(afterRefund.agencyRes.totalSettledGmv).toBeLessThan(
+    beforeRefund.agencyRes.totalSettledGmv,
+  );
 
   await page.goto("/admin/reports");
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("Báo cáo & Đối soát OTA.");
   await page.getByRole("tab", { name: "Đối soát & Doanh số" }).click();
   await expect(page.getByRole("table", { name: "Báo cáo đối soát hãng bay" })).toContainText("VN");
 
-  // 3. Tìm kiếm Dashboard (Task 10 & 11):
-  // /admin/flights tìm trực tiếp số hiệu VN213 không cần nhập ngày bay
+  // 4. Tìm kiếm Dashboard (Task 10 & 11):
+  // /admin/flights: bấm chip nhanh khi vừa gõ Tìm nhanh không làm mất chữ đang nhập, và báo rõ lỗi khi fromDate > toDate
   await page.goto("/admin/flights");
   await field(page, "Tìm nhanh").fill("VN213");
-  await page.getByRole("button", { name: "Lọc", exact: true }).click();
+  await page.getByRole("button", { name: "30 ngày tới" }).click();
+  await expect(page).toHaveURL(/q=VN213/);
   await expect(page.getByRole("table", { name: "Danh sách chuyến bay" })).toContainText("VN213");
   await expect(page.getByRole("link", { name: "Xoá bộ lọc" })).toBeVisible();
 
-  // /staff/bookings tìm đặt chỗ bằng đúng số CCCD hành khách
+  await page.goto(`/admin/flights?fromDate=${day(10)}&toDate=${day(5)}`);
+  await expect(page.getByRole("alert").first()).toContainText(
+    "Đến ngày không được nhỏ hơn từ ngày",
+  );
+
+  // /staff/bookings: tìm theo CCCD và theo họ tên có dấu tiếng Việt
   await page.goto("/staff/bookings");
-  await field(
+  const bookingQuery = field(
     page,
     "Mã đặt chỗ, liên hệ hoặc hành khách (tên, CCCD/hộ chiếu)",
-  ).fill(cccd);
+  );
+  await bookingQuery.fill(cccd);
   await page.getByRole("button", { name: "Tìm", exact: true }).click();
   const rows = page.getByRole("table", { name: "Kết quả tra cứu" }).getByRole("row");
   await expect(rows).toHaveCount(2);
   await expect(rows.nth(1)).toContainText(code);
   await expect(rows.nth(1)).toContainText(email);
+
+  await bookingQuery.fill("Đỗ Minh Quang");
+  await page.getByRole("button", { name: "Tìm", exact: true }).click();
+  await expect(page.getByRole("table", { name: "Kết quả tra cứu" })).toContainText(code);
 });

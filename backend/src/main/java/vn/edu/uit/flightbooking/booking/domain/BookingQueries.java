@@ -2,6 +2,7 @@ package vn.edu.uit.flightbooking.booking.domain;
 
 import java.sql.ResultSet;
 import java.sql.SQLException;
+import java.text.Normalizer;
 import java.time.LocalDate;
 import java.time.OffsetDateTime;
 import java.time.ZoneId;
@@ -294,9 +295,9 @@ public class BookingQueries {
 	}
 
 	/**
-	 * FR-70: {@code q} tìm theo mã đặt chỗ, email/SĐT liên hệ, họ tên hoặc số giấy tờ định danh của hành khách
-	 * (không phân biệt hoa thường, escape ký tự wildcard {@code %}, {@code _}). Không có {@code q} thì liệt kê mọi
-	 * booking.
+	 * FR-70: {@code q} tìm theo mã đặt chỗ, email/SĐT liên hệ, họ tên (bỏ dấu tiếng Việt để khớp tên lưu theo BR-12)
+	 * hoặc số giấy tờ định danh của hành khách (không phân biệt hoa thường, escape ký tự wildcard {@code %}, {@code _}).
+	 * Không có {@code q} thì liệt kê mọi booking.
 	 */
 	@Transactional(readOnly = true)
 	public Page<BookingSummary> search(String q, BookingStatus status, Pageable pageable) {
@@ -305,7 +306,8 @@ public class BookingQueries {
 		if (q != null && !q.isBlank()) {
 			String trimmed = q.strip();
 			String qLike = "%" + escapeLike(trimmed) + "%";
-			String qIdLike = "%" + escapeLike(trimmed.replaceAll("\\s+", "")) + "%";
+			String qNameLike = "%" + escapeLike(stripVietnameseAccents(trimmed).replaceAll("[\\s\\p{Z}]+", " ")) + "%";
+			String qIdLike = "%" + escapeLike(trimmed.replaceAll("[\\s\\p{Z}]+", "")) + "%";
 			where.append("""
 
 					 AND (
@@ -316,17 +318,23 @@ public class BookingQueries {
 					         SELECT 1 FROM passengers p
 					         WHERE p.booking_id = b.id
 					           AND (
-					               (p.last_name || ' ' || p.first_name) ILIKE :qLike ESCAPE '\\'
-					               OR (p.first_name || ' ' || p.last_name) ILIKE :qLike ESCAPE '\\'
+					               (p.last_name || ' ' || p.first_name) ILIKE :qNameLike ESCAPE '\\'
+					               OR (p.first_name || ' ' || p.last_name) ILIKE :qNameLike ESCAPE '\\'
 					               OR p.id_number ILIKE :qIdLike ESCAPE '\\'
 					           )
 					     )
 					 )""");
 			params.put("qLike", qLike);
+			params.put("qNameLike", qNameLike);
 			params.put("qIdLike", qIdLike);
 		}
 		filterStatus(where, params, status);
 		return page(where, params, pageable);
+	}
+
+	private static String stripVietnameseAccents(String value) {
+		String nfd = Normalizer.normalize(value, Normalizer.Form.NFD);
+		return nfd.replaceAll("\\p{M}+", "").replace('đ', 'd').replace('Đ', 'D');
 	}
 
 	private static String escapeLike(String value) {

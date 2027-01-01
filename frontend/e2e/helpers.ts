@@ -1,4 +1,4 @@
-import { createHmac } from "node:crypto";
+import { createHmac, randomInt } from "node:crypto";
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import type { Schemas } from "../src/lib/api";
 
@@ -63,11 +63,9 @@ export async function register(page: Page) {
   return email;
 }
 
-/** Sinh số CCCD 12 chữ số duy nhất giữa các lần gọi để không tự xung đột lịch bay (spec §3.13). */
-let cccdSeq = 0;
+/** Sinh số CCCD 12 chữ số ngẫu nhiên mật mã để không trùng chéo giữa các worker song song (spec §3.13). */
 export function uniqueCccd(): string {
-  const suffix = String((Date.now() % 100_000_000) + (++cccdSeq) * 97).slice(-9).padStart(9, "0");
-  return `079${suffix}`;
+  return `079${String(randomInt(0, 1_000_000_000)).padStart(9, "0")}`;
 }
 
 /** Tạo một đặt chỗ đã xuất vé bằng API (dùng chung cookie với trang) rồi mở C-09. */

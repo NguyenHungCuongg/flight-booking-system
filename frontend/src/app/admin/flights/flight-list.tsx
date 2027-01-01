@@ -1,5 +1,6 @@
 "use client";
 
+import { useRef } from "react";
 import Link from "next/link";
 import StatusBadge from "@/components/status-badge";
 import Form from "next/form";
@@ -14,6 +15,7 @@ import {
   pillPrimary,
   textLink,
 } from "@/components/form";
+import { errorText } from "@/lib/admin";
 import type { Schemas } from "@/lib/api";
 import { useAirports } from "@/lib/airports";
 import { clock, dmy } from "@/lib/booking";
@@ -43,6 +45,7 @@ function vnDateOffset(days: number): string {
 export default function AdminFlightList() {
   const router = useRouter();
   const params = useSearchParams();
+  const formRef = useRef<HTMLFormElement>(null);
   const q = params.get("q") ?? "";
   const from = params.get("from") ?? "";
   const to = params.get("to") ?? "";
@@ -86,10 +89,14 @@ export default function AdminFlightList() {
   );
 
   const applyQuickRange = (days: number | null) => {
+    const fd = formRef.current ? new FormData(formRef.current) : null;
     const next = new URLSearchParams();
     for (const key of ["q", "from", "to", "airline", "status", "sort"]) {
-      const val = params.get(key)?.trim();
-      if (val) next.set(key, val);
+      const raw = fd ? fd.get(key) : params.get(key);
+      const val = typeof raw === "string" ? raw.trim() : "";
+      if (val && !(key === "sort" && val === "departure_asc")) {
+        next.set(key, val);
+      }
     }
     if (days !== null) {
       next.set("fromDate", vnDateOffset(0));
@@ -137,6 +144,7 @@ export default function AdminFlightList() {
       ) : (
         <div className="grid gap-12 print:hidden">
           <Form
+            ref={formRef}
             action="/admin/flights"
             key={params.toString()}
             className="grid gap-16 sm:grid-cols-[repeat(auto-fit,minmax(160px,1fr))] sm:items-end"
@@ -244,7 +252,7 @@ export default function AdminFlightList() {
 
       {flightsRes === undefined && <FormSkeleton rows={2} />}
       {flightsRes && "error" in flightsRes && (
-        <Notice>{flightsRes.error.detail}</Notice>
+        <Notice>{errorText(flightsRes.error)}</Notice>
       )}
       {flightsRes && "data" in flightsRes && (
         <>

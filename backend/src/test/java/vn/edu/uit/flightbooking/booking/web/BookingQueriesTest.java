@@ -174,6 +174,10 @@ class BookingQueriesTest {
 			.andExpect(jsonPath("$.content[*].code", contains(code)));
 		search(staff, "pham hoang").andExpect(status().isOk())
 			.andExpect(jsonPath("$.content[*].code", contains(code)));
+		search(staff, "Phạm Hoàng Nam").andExpect(status().isOk())
+			.andExpect(jsonPath("$.content[*].code", contains(code)));
+		search(staff, "Đỗ  Minh").andExpect(status().isOk())
+			.andExpect(jsonPath("$.content.length()").value(0));
 		search(staff, "%").andExpect(status().isOk())
 			.andExpect(jsonPath("$.content.length()").value(0));
 		search(staff, "_").andExpect(status().isOk())
