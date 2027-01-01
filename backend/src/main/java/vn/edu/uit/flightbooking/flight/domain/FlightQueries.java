@@ -18,6 +18,8 @@ import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import vn.edu.uit.flightbooking.common.BusinessException;
+
 /**
  * Danh sách và chi tiết chuyến (FR-91), manifest (FR-72). Chỉ đọc. Đọc thẳng bảng {@code airports},
  * {@code fare_families}, {@code cabin_classes} (catalog) và {@code booking_segments}, {@code booking_journeys},
@@ -69,29 +71,57 @@ public class FlightQueries {
 	}
 
 	/**
-	 * Màn hình S-05, A-04. Mọi bộ lọc đều không bắt buộc; {@code date} là ngày cất cánh theo giờ sân bay đi. Sắp theo
-	 * giờ cất cánh.
+	 * Màn hình S-05, A-04. Mọi bộ lọc đều không bắt buộc:
+	 * <ul>
+	 * <li>{@code q}: tìm không phân biệt hoa thường theo số hiệu, tuyến {@code HAN-SGN} hoặc loại máy bay (escape wildcard).</li>
+	 * <li>{@code fromDate}..{@code toDate}: lọc khoảng ngày cất cánh bao gồm hai đầu theo giờ Việt Nam.</li>
+	 * <li>{@code date}: giữ tương thích ngược, lọc ngày đơn theo giờ sân bay đi.</li>
+	 * <li>{@code sort}: {@code departure_asc} (mặc định), {@code departure_desc}, hoặc {@code created_desc}.</li>
+	 * </ul>
 	 */
 	@Transactional(readOnly = true)
-	public Page<FlightView> list(String from, String to, LocalDate date, String airline, FlightStatus status,
-			Pageable pageable) {
+	public Page<FlightView> list(String q, String from, String to, LocalDate fromDate, LocalDate toDate, LocalDate date,
+			String airline, FlightStatus status, String sort, Pageable pageable) {
+		if (fromDate != null && toDate != null && fromDate.isAfter(toDate)) {
+			throw BusinessException.invalidField("toDate", "Đến ngày không được nhỏ hơn từ ngày");
+		}
+		String orderBy = resolveOrderBy(sort);
 		StringBuilder where = new StringBuilder(" WHERE TRUE");
 		Map<String, Object> params = new HashMap<>();
-		if (from != null) {
-			where.append(" AND f.departure_airport = :from");
-			params.put("from", from);
+		if (q != null && !q.isBlank()) {
+			String pattern = "%" + escapeLike(q.strip()) + "%";
+			where.append("""
+
+					 AND (
+					     f.flight_number ILIKE :q ESCAPE '\\'
+					     OR (f.departure_airport || '-' || f.arrival_airport) ILIKE :q ESCAPE '\\'
+					     OR COALESCE(f.aircraft_model, '') ILIKE :q ESCAPE '\\'
+					 )""");
+			params.put("q", pattern);
 		}
-		if (to != null) {
+		if (from != null && !from.isBlank()) {
+			where.append(" AND f.departure_airport = :from");
+			params.put("from", from.strip());
+		}
+		if (to != null && !to.isBlank()) {
 			where.append(" AND f.arrival_airport = :to");
-			params.put("to", to);
+			params.put("to", to.strip());
 		}
 		if (date != null) {
 			where.append(" AND (f.departure_time AT TIME ZONE dep.timezone)::date = :date");
 			params.put("date", date);
 		}
-		if (airline != null) {
+		if (fromDate != null) {
+			where.append(" AND (f.departure_time AT TIME ZONE 'Asia/Ho_Chi_Minh')::date >= :fromDate");
+			params.put("fromDate", fromDate);
+		}
+		if (toDate != null) {
+			where.append(" AND (f.departure_time AT TIME ZONE 'Asia/Ho_Chi_Minh')::date <= :toDate");
+			params.put("toDate", toDate);
+		}
+		if (airline != null && !airline.isBlank()) {
 			where.append(" AND f.airline_code = :airline");
-			params.put("airline", airline);
+			params.put("airline", airline.strip());
 		}
 		if (status != null) {
 			where.append(" AND f.status = :status");
@@ -104,8 +134,25 @@ public class FlightQueries {
 		params.put("limit", pageable.getPageSize());
 		params.put("offset", pageable.getOffset());
 		List<FlightView> content = views(
-				SELECT_FLIGHT + where + " ORDER BY f.departure_time, f.id LIMIT :limit OFFSET :offset", params);
+				SELECT_FLIGHT + where + " ORDER BY " + orderBy + " LIMIT :limit OFFSET :offset", params);
 		return new PageImpl<>(content, pageable, total);
+	}
+
+	private static String resolveOrderBy(String sort) {
+		if (sort == null || sort.isBlank() || "departure_asc".equals(sort)) {
+			return "f.departure_time ASC, f.id ASC";
+		}
+		if ("departure_desc".equals(sort)) {
+			return "f.departure_time DESC, f.id DESC";
+		}
+		if ("created_desc".equals(sort)) {
+			return "f.created_at DESC, f.id DESC";
+		}
+		throw BusinessException.invalidField("sort", "Kiểu sắp xếp không hợp lệ");
+	}
+
+	private static String escapeLike(String value) {
+		return value.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_");
 	}
 
 	@Transactional(readOnly = true)

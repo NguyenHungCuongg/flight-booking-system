@@ -294,19 +294,43 @@ public class BookingQueries {
 	}
 
 	/**
-	 * FR-70: {@code q} khớp nguyên văn với mã đặt chỗ hoặc email liên hệ (không phân biệt hoa thường), hoặc số điện
-	 * thoại liên hệ. Không có {@code q} thì liệt kê mọi booking.
+	 * FR-70: {@code q} tìm theo mã đặt chỗ, email/SĐT liên hệ, họ tên hoặc số giấy tờ định danh của hành khách
+	 * (không phân biệt hoa thường, escape ký tự wildcard {@code %}, {@code _}). Không có {@code q} thì liệt kê mọi
+	 * booking.
 	 */
 	@Transactional(readOnly = true)
 	public Page<BookingSummary> search(String q, BookingStatus status, Pageable pageable) {
 		StringBuilder where = new StringBuilder(" WHERE TRUE");
 		Map<String, Object> params = new HashMap<>();
 		if (q != null && !q.isBlank()) {
-			where.append(" AND (b.code = upper(:q) OR lower(b.contact_email) = lower(:q) OR b.contact_phone = :q)");
-			params.put("q", q.strip());
+			String trimmed = q.strip();
+			String qLike = "%" + escapeLike(trimmed) + "%";
+			String qIdLike = "%" + escapeLike(trimmed.replaceAll("\\s+", "")) + "%";
+			where.append("""
+
+					 AND (
+					     b.code ILIKE :qLike ESCAPE '\\'
+					     OR b.contact_email ILIKE :qLike ESCAPE '\\'
+					     OR b.contact_phone ILIKE :qLike ESCAPE '\\'
+					     OR EXISTS (
+					         SELECT 1 FROM passengers p
+					         WHERE p.booking_id = b.id
+					           AND (
+					               (p.last_name || ' ' || p.first_name) ILIKE :qLike ESCAPE '\\'
+					               OR (p.first_name || ' ' || p.last_name) ILIKE :qLike ESCAPE '\\'
+					               OR p.id_number ILIKE :qIdLike ESCAPE '\\'
+					           )
+					     )
+					 )""");
+			params.put("qLike", qLike);
+			params.put("qIdLike", qIdLike);
 		}
 		filterStatus(where, params, status);
 		return page(where, params, pageable);
+	}
+
+	private static String escapeLike(String value) {
+		return value.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_");
 	}
 
 	/** FR-41, BR-104: booking của người khác cũng báo không tìm thấy. */

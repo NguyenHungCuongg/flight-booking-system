@@ -5,8 +5,7 @@ import java.time.LocalDate;
 import jakarta.validation.Valid;
 
 import org.springdoc.core.annotations.ParameterObject;
-import org.springframework.data.domain.Pageable;
-import org.springframework.data.web.PageableDefault;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.data.web.PagedModel;
 import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.http.HttpStatus;
@@ -69,12 +68,19 @@ class FlightController {
 	/** Staff và Admin dùng chung (TDD §8.6). */
 	@GetMapping("/staff/flights")
 	@RequirePermission({ PermissionCode.FLIGHT_MANIFEST_VIEW, PermissionCode.FLIGHT_MANAGE })
-	PagedModel<FlightView> list(@RequestParam(required = false) String from,
+	PagedModel<FlightView> list(@RequestParam(required = false) String q,
+			@RequestParam(required = false) String from,
 			@RequestParam(required = false) String to,
+			@RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate fromDate,
+			@RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate toDate,
 			@RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate date,
-			@RequestParam(required = false) String airline, @RequestParam(required = false) FlightStatus status,
-			@PageableDefault(size = 20) Pageable pageable) {
-		return new PagedModel<>(queries.list(from, to, date, airline, status, pageable));
+			@RequestParam(required = false) String airline,
+			@RequestParam(required = false) FlightStatus status,
+			@RequestParam(required = false) String sort,
+			@RequestParam(defaultValue = "0") int page,
+			@RequestParam(defaultValue = "20") int size) {
+		PageRequest pageable = PageRequest.of(Math.max(0, page), size < 1 ? 20 : Math.min(size, 200));
+		return new PagedModel<>(queries.list(q, from, to, fromDate, toDate, date, airline, status, sort, pageable));
 	}
 
 	/** Danh sách hành khách của chuyến cho Staff (FR-72, S-06). */

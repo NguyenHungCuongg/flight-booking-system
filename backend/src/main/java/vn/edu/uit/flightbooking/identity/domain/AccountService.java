@@ -120,7 +120,9 @@ public class AccountService {
 	/** FR-110. Bỏ sort client gửi lên: truy vấn đã có ORDER BY, sort lạ sẽ làm hỏng câu JPQL. */
 	@Transactional(readOnly = true)
 	public Page<User> search(String query, Long roleId, UserStatus status, Pageable pageable) {
-		String pattern = "%" + query.strip().toLowerCase(Locale.ROOT) + "%";
+		String escaped = query == null ? ""
+				: query.strip().toLowerCase(Locale.ROOT).replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_");
+		String pattern = "%" + escaped + "%";
 		return users.search(pattern, roleId, status, PageRequest.of(pageable.getPageNumber(), pageable.getPageSize()));
 	}
 

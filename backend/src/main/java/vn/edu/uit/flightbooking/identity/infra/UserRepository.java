@@ -36,7 +36,7 @@ public interface UserRepository extends JpaRepository<User, Long> {
 			SELECT u FROM User u
 			WHERE (:roleId IS NULL OR u.role.id = :roleId)
 			  AND (:status IS NULL OR u.status = :status)
-			  AND (lower(u.email) LIKE :pattern OR lower(u.fullName) LIKE :pattern)
+			  AND (lower(u.email) LIKE :pattern ESCAPE '\\' OR lower(u.fullName) LIKE :pattern ESCAPE '\\')
 			ORDER BY u.id DESC
 			""")
 	Page<User> search(String pattern, Long roleId, UserStatus status, Pageable pageable);

@@ -191,4 +191,34 @@ class AdminUserControllerTest {
 			.andExpect(jsonPath("$.code").value("RESOURCE_NOT_FOUND"));
 	}
 
+	@Test
+	void adminUserListFiltersByRoleIdAndStatusAndEscapesWildcards() throws Exception {
+		var admin = TestUsers.loggedIn(mvc, jdbc, Role.ADMIN);
+		long activeStaff = TestUsers.create(jdbc, Role.STAFF, "status.active@test.local");
+		long lockedStaff = TestUsers.create(jdbc, Role.STAFF, "status.locked@test.local");
+		long staffRoleId = roleId("STAFF");
+		setStatus(admin.session(), lockedStaff, "LOCKED").andExpect(status().isOk());
+
+		mvc.perform(get("/api/admin/users")
+				.param("q", "status.")
+				.param("roleId", String.valueOf(staffRoleId))
+				.param("status", "ACTIVE")
+				.session(admin.session()))
+			.andExpect(status().isOk())
+			.andExpect(jsonPath("$.content[*].id", contains((int) activeStaff)));
+		mvc.perform(get("/api/admin/users")
+				.param("q", "status.")
+				.param("roleId", String.valueOf(staffRoleId))
+				.param("status", "LOCKED")
+				.session(admin.session()))
+			.andExpect(status().isOk())
+			.andExpect(jsonPath("$.content[*].id", contains((int) lockedStaff)));
+		mvc.perform(get("/api/admin/users").param("q", "%").session(admin.session()))
+			.andExpect(status().isOk())
+			.andExpect(jsonPath("$.content.length()").value(0));
+		mvc.perform(get("/api/admin/users").param("q", "_").session(admin.session()))
+			.andExpect(status().isOk())
+			.andExpect(jsonPath("$.content.length()").value(0));
+	}
+
 }

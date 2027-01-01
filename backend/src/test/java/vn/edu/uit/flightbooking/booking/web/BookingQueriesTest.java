@@ -158,4 +158,26 @@ class BookingQueriesTest {
 		getAs(customer.session(), "/api/staff/bookings").andExpect(status().isForbidden());
 	}
 
+	@Test
+	void staffBookingSearchMatchesPassengerNameAndIdNumberAndEscapesWildcards() throws Exception {
+		Map<String, Object> pax = new java.util.HashMap<>(passenger("ADULT", ADULT_BORN));
+		pax.put("lastName", "PHAM");
+		pax.put("firstName", "HOANG NAM");
+		pax.put("idType", "CCCD");
+		pax.put("idNumber", "079200012345");
+		String code = hold(customer.session(), Map.of("passengers", List.of(pax)));
+		MockHttpSession staff = TestUsers.loggedIn(mvc, jdbc, Role.STAFF).session();
+
+		search(staff, "079200012345").andExpect(status().isOk())
+			.andExpect(jsonPath("$.content[*].code", contains(code)));
+		search(staff, "0792 0001 2345").andExpect(status().isOk())
+			.andExpect(jsonPath("$.content[*].code", contains(code)));
+		search(staff, "pham hoang").andExpect(status().isOk())
+			.andExpect(jsonPath("$.content[*].code", contains(code)));
+		search(staff, "%").andExpect(status().isOk())
+			.andExpect(jsonPath("$.content.length()").value(0));
+		search(staff, "_").andExpect(status().isOk())
+			.andExpect(jsonPath("$.content.length()").value(0));
+	}
+
 }

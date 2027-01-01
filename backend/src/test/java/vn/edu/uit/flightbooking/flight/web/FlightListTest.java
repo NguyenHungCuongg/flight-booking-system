@@ -38,7 +38,11 @@ class FlightListTest {
 	@Autowired
 	JdbcClient jdbc;
 
+	MockHttpSession admin;
+
 	MockHttpSession staff;
+
+	TestFlights.Catalog catalog;
 
 	long cancelled;
 
@@ -48,9 +52,9 @@ class FlightListTest {
 	 */
 	@BeforeEach
 	void setUp() throws Exception {
-		MockHttpSession admin = TestUsers.loggedIn(mvc, jdbc, Role.ADMIN).session();
+		admin = TestUsers.loggedIn(mvc, jdbc, Role.ADMIN).session();
 		staff = TestUsers.loggedIn(mvc, jdbc, Role.STAFF).session();
-		TestFlights.Catalog catalog = TestFlights.catalog(jdbc);
+		catalog = TestFlights.catalog(jdbc);
 		createOne(mvc, admin, newFlight(catalog, Map.of()));
 		cancelled = createOne(mvc, admin, newFlight(catalog,
 				Map.of("fromDate", DAY.plusDays(1).toString(), "toDate", DAY.plusDays(1).toString())));
@@ -112,6 +116,59 @@ class FlightListTest {
 			.andExpect(status().isBadRequest());
 		mvc.perform(get("/api/staff/flights").param("date", "01/12/2026").session(staff))
 			.andExpect(status().isBadRequest());
+	}
+
+	@Test
+	void flightSearchByFlightNumberWithoutDateAndByDateRangeAndSort() throws Exception {
+		long newest = createOne(mvc, admin, newFlight(catalog,
+				Map.of("flightNumber", "Q1999", "aircraftModel", "Airbus A321neo",
+						"fromDate", DAY.plusDays(3).toString(), "toDate", DAY.plusDays(3).toString(),
+						"departureTime", "15:00")));
+
+		// Tìm theo số hiệu không cần ngày bay
+		mvc.perform(get("/api/staff/flights").param("q", "q1999").session(staff))
+			.andExpect(status().isOk())
+			.andExpect(jsonPath("$.content[*].id", contains((int) newest)));
+		// Tìm theo tuyến HAN-SGN (QHA-QHC) và loại máy bay
+		mvc.perform(get("/api/staff/flights").param("q", "qha-qhc").session(staff))
+			.andExpect(status().isOk())
+			.andExpect(jsonPath("$.content[*].flightNumber", contains("Q1200")));
+		mvc.perform(get("/api/staff/flights").param("q", "a321neo").session(staff))
+			.andExpect(status().isOk())
+			.andExpect(jsonPath("$.content[*].id", contains((int) newest)));
+
+		// Lọc theo khoảng ngày bao gồm cả hai đầu (giờ Việt Nam)
+		mvc.perform(get("/api/staff/flights").param("airline", "Q1")
+				.param("fromDate", DAY.plusDays(1).toString())
+				.param("toDate", DAY.plusDays(3).toString())
+				.session(staff))
+			.andExpect(status().isOk())
+			.andExpect(jsonPath("$.content[*].id", contains((int) cancelled, (int) newest)));
+
+		// Sắp xếp mới tạo nhất và giờ bay muộn nhất
+		mvc.perform(get("/api/staff/flights").param("airline", "Q1").param("sort", "created_desc").session(staff))
+			.andExpect(status().isOk())
+			.andExpect(jsonPath("$.content[0].id").value(newest));
+		mvc.perform(get("/api/staff/flights").param("airline", "Q1").param("sort", "departure_desc").session(staff))
+			.andExpect(status().isOk())
+			.andExpect(jsonPath("$.content[0].id").value(newest));
+	}
+
+	@Test
+	void flightSearchRejectsInvalidDateRangeAndEscapesWildcards() throws Exception {
+		mvc.perform(get("/api/staff/flights")
+				.param("fromDate", DAY.plusDays(2).toString())
+				.param("toDate", DAY.toString())
+				.session(staff))
+			.andExpect(status().isBadRequest())
+			.andExpect(jsonPath("$.code").value("VALIDATION_FAILED"));
+
+		mvc.perform(get("/api/staff/flights").param("airline", "Q1").param("q", "%").session(staff))
+			.andExpect(status().isOk())
+			.andExpect(jsonPath("$.content.length()").value(0));
+		mvc.perform(get("/api/staff/flights").param("airline", "Q1").param("q", "_").session(staff))
+			.andExpect(status().isOk())
+			.andExpect(jsonPath("$.content.length()").value(0));
 	}
 
 }
