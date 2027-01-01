@@ -3,7 +3,7 @@
 import Link from "next/link";
 import StatusBadge from "@/components/status-badge";
 import Form from "next/form";
-import { useSearchParams } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import {
   Field,
   FormSkeleton,
@@ -26,23 +26,77 @@ const STATUS_OPTIONS = [
   ...Object.entries(FLIGHT_STATUS).map(([value, label]) => ({ value, label })),
 ];
 
+const SORT_OPTIONS = [
+  { value: "departure_asc", label: "Sắp cất cánh nhất" },
+  { value: "created_desc", label: "Mới tạo nhất" },
+  { value: "departure_desc", label: "Giờ bay muộn nhất" },
+];
+
+/** Tính ngày YYYY-MM-DD theo múi giờ Việt Nam (+07:00); chỉ gọi trong event handler, không gọi khi render. */
+function vnDateOffset(days: number): string {
+  const vn = new Date(Date.now() + 7 * 60 * 60 * 1000);
+  vn.setUTCDate(vn.getUTCDate() + days);
+  return vn.toISOString().slice(0, 10);
+}
+
 export default function FlightList() {
+  const router = useRouter();
   const params = useSearchParams();
+  const q = params.get("q") ?? "";
   const from = params.get("from") ?? "";
   const to = params.get("to") ?? "";
-  const date = params.get("date") ?? "";
+  const legacyDate = params.get("date") ?? "";
+  const fromDate = params.get("fromDate") ?? legacyDate;
+  const toDate = params.get("toDate") ?? legacyDate;
   const airline = params.get("airline") ?? "";
   const status = params.get("status") ?? "";
+  const sort = params.get("sort") ?? "departure_asc";
+
+  const hasFilter = Boolean(
+    q.trim() ||
+      from ||
+      to ||
+      fromDate ||
+      toDate ||
+      legacyDate ||
+      airline ||
+      status ||
+      (sort && sort !== "departure_asc"),
+  );
 
   const { airports, failed: airportsFailed } = useAirports();
   const airlinesRes = useApi<Schemas["AirlineResponse"][]>("/airlines");
   const airlinesReady = airlinesRes !== undefined;
   const airportsReady = airports !== null || airportsFailed;
 
-  const query = listQuery(params, ["from", "to", "date", "airline", "status"]);
+  const query = listQuery(params, [
+    "q",
+    "from",
+    "to",
+    "fromDate",
+    "toDate",
+    "date",
+    "airline",
+    "status",
+    "sort",
+  ]);
   const flightsRes = useApi<Schemas["PagedModelFlightView"]>(
     `/staff/flights?${query}`,
   );
+
+  const applyQuickRange = (days: number | null) => {
+    const next = new URLSearchParams();
+    for (const key of ["q", "from", "to", "airline", "status", "sort"]) {
+      const val = params.get(key)?.trim();
+      if (val) next.set(key, val);
+    }
+    if (days !== null) {
+      next.set("fromDate", vnDateOffset(0));
+      next.set("toDate", vnDateOffset(days));
+    }
+    const qs = next.toString();
+    router.push(qs ? `/staff/flights?${qs}` : "/staff/flights");
+  };
 
   const airportOptions = [
     { value: "", label: "Tất cả" },
@@ -71,44 +125,111 @@ export default function FlightList() {
       {!airportsReady || !airlinesReady ? (
         <FormSkeleton rows={1} />
       ) : (
-        <Form
-          action="/staff/flights"
-          key={params.toString()}
-          className="grid gap-16 sm:grid-cols-[repeat(auto-fit,minmax(180px,1fr))] sm:items-end print:hidden"
-        >
-          <SelectField label="Điểm đi" name="from" defaultValue={from}>
-            {withCurrent(airportOptions, from).map((opt) => (
-              <option key={opt.value} value={opt.value}>
-                {opt.label}
-              </option>
-            ))}
-          </SelectField>
-          <SelectField label="Điểm đến" name="to" defaultValue={to}>
-            {withCurrent(airportOptions, to).map((opt) => (
-              <option key={opt.value} value={opt.value}>
-                {opt.label}
-              </option>
-            ))}
-          </SelectField>
-          <Field label="Ngày bay" name="date" type="date" defaultValue={date} />
-          <SelectField label="Hãng bay" name="airline" defaultValue={airline}>
-            {withCurrent(airlineOptions, airline).map((opt) => (
-              <option key={opt.value} value={opt.value}>
-                {opt.label}
-              </option>
-            ))}
-          </SelectField>
-          <SelectField label="Trạng thái" name="status" defaultValue={status}>
-            {STATUS_OPTIONS.map((opt) => (
-              <option key={opt.value} value={opt.value}>
-                {opt.label}
-              </option>
-            ))}
-          </SelectField>
-          <button type="submit" className={pillPrimary}>
-            Lọc
-          </button>
-        </Form>
+        <div className="grid gap-12 print:hidden">
+          <Form
+            action="/staff/flights"
+            key={params.toString()}
+            className="grid gap-16 sm:grid-cols-[repeat(auto-fit,minmax(160px,1fr))] sm:items-end"
+          >
+            <div className="sm:col-span-2">
+              <Field
+                label="Tìm nhanh"
+                name="q"
+                type="search"
+                defaultValue={q}
+                placeholder="Số hiệu (VN213), tuyến (HAN-SGN), máy bay..."
+              />
+            </div>
+            <SelectField label="Điểm đi" name="from" defaultValue={from}>
+              {withCurrent(airportOptions, from).map((opt) => (
+                <option key={opt.value} value={opt.value}>
+                  {opt.label}
+                </option>
+              ))}
+            </SelectField>
+            <SelectField label="Điểm đến" name="to" defaultValue={to}>
+              {withCurrent(airportOptions, to).map((opt) => (
+                <option key={opt.value} value={opt.value}>
+                  {opt.label}
+                </option>
+              ))}
+            </SelectField>
+            <Field
+              label="Từ ngày"
+              name="fromDate"
+              type="date"
+              defaultValue={fromDate}
+            />
+            <Field
+              label="Đến ngày"
+              name="toDate"
+              type="date"
+              defaultValue={toDate}
+            />
+            <SelectField label="Hãng bay" name="airline" defaultValue={airline}>
+              {withCurrent(airlineOptions, airline).map((opt) => (
+                <option key={opt.value} value={opt.value}>
+                  {opt.label}
+                </option>
+              ))}
+            </SelectField>
+            <SelectField label="Trạng thái" name="status" defaultValue={status}>
+              {STATUS_OPTIONS.map((opt) => (
+                <option key={opt.value} value={opt.value}>
+                  {opt.label}
+                </option>
+              ))}
+            </SelectField>
+            <SelectField label="Sắp xếp" name="sort" defaultValue={sort}>
+              {SORT_OPTIONS.map((opt) => (
+                <option key={opt.value} value={opt.value}>
+                  {opt.label}
+                </option>
+              ))}
+            </SelectField>
+            <div className="flex flex-wrap items-center gap-10">
+              <button type="submit" className={pillPrimary}>
+                Lọc
+              </button>
+              {hasFilter && (
+                <Link href="/staff/flights" className={pillLine}>
+                  Xoá bộ lọc
+                </Link>
+              )}
+            </div>
+          </Form>
+          <div className="flex flex-wrap items-center gap-8 text-caption">
+            <span className="text-muted">Chọn nhanh ngày:</span>
+            <button
+              type="button"
+              onClick={() => applyQuickRange(0)}
+              className="rounded-pill border border-line bg-surface px-12 py-6 font-medium text-ink hover:border-ink"
+            >
+              Hôm nay
+            </button>
+            <button
+              type="button"
+              onClick={() => applyQuickRange(7)}
+              className="rounded-pill border border-line bg-surface px-12 py-6 font-medium text-ink hover:border-ink"
+            >
+              7 ngày tới
+            </button>
+            <button
+              type="button"
+              onClick={() => applyQuickRange(30)}
+              className="rounded-pill border border-line bg-surface px-12 py-6 font-medium text-ink hover:border-ink"
+            >
+              30 ngày tới
+            </button>
+            <button
+              type="button"
+              onClick={() => applyQuickRange(null)}
+              className="rounded-pill border border-line bg-surface px-12 py-6 font-medium text-muted hover:border-ink hover:text-ink"
+            >
+              Tất cả ngày
+            </button>
+          </div>
+        </div>
       )}
 
       {flightsRes === undefined && <FormSkeleton rows={2} />}

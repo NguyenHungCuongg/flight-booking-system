@@ -14,6 +14,7 @@ import {
   Field,
   FormSkeleton,
   Notice,
+  SelectField,
   pillPrimary,
   pillLine,
   textLink,
@@ -24,9 +25,22 @@ import { useApi } from "@/lib/use-api";
 
 type Airline = Schemas["AirlineResponse"];
 
+const norm = (s: string) =>
+  s
+    .toLowerCase()
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/đ/g, "d")
+    .trim();
+
 export default function AirlineList() {
   const [version, setVersion] = useState(0);
   const airlinesRes = useApi<Airline[]>("/admin/airlines", version);
+
+  const [keyword, setKeyword] = useState("");
+  const [statusFilter, setStatusFilter] = useState<
+    "all" | "active" | "inactive"
+  >("all");
 
   const [modalState, setModalState] = useState<{
     mode: "create" | "edit";
@@ -109,6 +123,18 @@ export default function AirlineList() {
     }
   };
 
+  const filteredAirlines =
+    airlinesRes && "data" in airlinesRes
+      ? airlinesRes.data.filter((al) => {
+          if (statusFilter === "active" && !al.active) return false;
+          if (statusFilter === "inactive" && al.active) return false;
+          const q = norm(keyword);
+          if (!q) return true;
+          return norm(`${al.code} ${al.name} ${al.ticketPrefix}`).includes(q);
+        })
+      : [];
+  const hasFilter = keyword.trim() !== "" || statusFilter !== "all";
+
   return (
     <AdminPage>
       <div className="flex flex-wrap items-center justify-between gap-16">
@@ -131,12 +157,49 @@ export default function AirlineList() {
         </button>
       </div>
 
+      <div className="grid gap-16 sm:grid-cols-[minmax(0,1fr)_220px_auto] sm:items-end">
+        <Field
+          label="Tìm kiếm"
+          name="q"
+          type="search"
+          value={keyword}
+          onChange={(e) => setKeyword(e.target.value)}
+          placeholder="Nhập mã hãng, tên hãng hoặc mã số vé..."
+        />
+        <SelectField
+          label="Trạng thái"
+          name="status"
+          value={statusFilter}
+          onChange={(e) =>
+            setStatusFilter(e.target.value as "all" | "active" | "inactive")
+          }
+        >
+          <option value="all">Tất cả</option>
+          <option value="active">Đang hoạt động</option>
+          <option value="inactive">Ngừng kích hoạt</option>
+        </SelectField>
+        {hasFilter && (
+          <button
+            type="button"
+            onClick={() => {
+              setKeyword("");
+              setStatusFilter("all");
+            }}
+            className={pillLine}
+          >
+            Xoá bộ lọc
+          </button>
+        )}
+      </div>
+
       {actionError && modalState === null && <Notice>{actionError}</Notice>}
 
       {airlinesRes === undefined ? (
         <FormSkeleton rows={3} />
       ) : "error" in airlinesRes ? (
         <Notice>{airlinesRes.error.detail}</Notice>
+      ) : filteredAirlines.length === 0 ? (
+        <p className="text-muted">Không có hãng bay nào khớp bộ lọc.</p>
       ) : (
         <div className={tableBox}>
           <table aria-label="Bảng hãng bay" className="w-full border-collapse">
@@ -152,7 +215,7 @@ export default function AirlineList() {
               </tr>
             </thead>
             <tbody>
-              {airlinesRes.data.map((al) => (
+              {filteredAirlines.map((al) => (
                 <tr key={al.code}>
                   <td className={`${td} font-bold`}>{al.code}</td>
                   <td className={td}>{al.name}</td>

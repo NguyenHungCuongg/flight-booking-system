@@ -12,6 +12,14 @@ import { useApi } from "@/lib/use-api";
 type Voucher = Schemas["VoucherResponse"];
 type Airline = Schemas["AirlineResponse"];
 
+const norm = (s: string) =>
+  s
+    .toLowerCase()
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/đ/g, "d")
+    .trim();
+
 export default function VoucherList() {
   const [version, setVersion] = useState(0);
   const vouchersRes = useApi<Voucher[]>("/admin/vouchers", version);
@@ -19,6 +27,11 @@ export default function VoucherList() {
   const airlines = airlinesRes && "data" in airlinesRes ? airlinesRes.data : [];
   const airlineName = (code?: string) =>
     code ? (airlines.find((a) => a.code === code)?.name ?? code) : "";
+
+  const [keyword, setKeyword] = useState("");
+  const [fundedFilter, setFundedFilter] = useState<"" | "AGENCY" | "AIRLINE">("");
+  const [airlineFilter, setAirlineFilter] = useState<string>("");
+  const [statusFilter, setStatusFilter] = useState<"all" | "active" | "inactive">("all");
 
   const [modalState, setModalState] = useState<{
     mode: "create" | "edit";
@@ -125,6 +138,31 @@ export default function VoucherList() {
     }
   };
 
+  const filteredVouchers =
+    vouchersRes && "data" in vouchersRes
+      ? vouchersRes.data.filter((v) => {
+          if (fundedFilter && v.fundedBy !== fundedFilter) return false;
+          if (airlineFilter === "__ALL_PLATFORM__" && v.airlineCode) return false;
+          if (
+            airlineFilter &&
+            airlineFilter !== "__ALL_PLATFORM__" &&
+            v.airlineCode !== airlineFilter
+          ) {
+            return false;
+          }
+          if (statusFilter === "active" && !v.active) return false;
+          if (statusFilter === "inactive" && v.active) return false;
+          const q = norm(keyword);
+          if (!q) return true;
+          return norm(`${v.code} ${v.description} ${v.airlineCode ?? ""}`).includes(q);
+        })
+      : [];
+  const hasFilter =
+    keyword.trim() !== "" ||
+    fundedFilter !== "" ||
+    airlineFilter !== "" ||
+    statusFilter !== "all";
+
   return (
     <AdminPage>
       <div className="flex flex-wrap items-center justify-between gap-16">
@@ -149,12 +187,77 @@ export default function VoucherList() {
         </button>
       </div>
 
+      <div className="grid gap-16 sm:grid-cols-[minmax(0,1fr)_180px_200px_170px_auto] sm:items-end">
+        <Field
+          label="Tìm kiếm"
+          name="q"
+          type="search"
+          value={keyword}
+          onChange={(e) => setKeyword(e.target.value)}
+          placeholder="Nhập mã hoặc mô tả voucher..."
+        />
+        <SelectField
+          label="Bên tài trợ"
+          name="fundedByFilter"
+          value={fundedFilter}
+          onChange={(e) =>
+            setFundedFilter(e.target.value as "" | "AGENCY" | "AIRLINE")
+          }
+        >
+          <option value="">Tất cả</option>
+          <option value="AGENCY">{VOUCHER_FUNDING_LABEL.AGENCY}</option>
+          <option value="AIRLINE">{VOUCHER_FUNDING_LABEL.AIRLINE}</option>
+        </SelectField>
+        <SelectField
+          label="Hãng bay"
+          name="airlineFilter"
+          value={airlineFilter}
+          onChange={(e) => setAirlineFilter(e.target.value)}
+        >
+          <option value="">Tất cả</option>
+          <option value="__ALL_PLATFORM__">Toàn sàn (mọi hãng)</option>
+          {airlines.map((al) => (
+            <option key={al.code} value={al.code}>
+              {al.code} – {al.name}
+            </option>
+          ))}
+        </SelectField>
+        <SelectField
+          label="Trạng thái"
+          name="statusFilter"
+          value={statusFilter}
+          onChange={(e) =>
+            setStatusFilter(e.target.value as "all" | "active" | "inactive")
+          }
+        >
+          <option value="all">Tất cả</option>
+          <option value="active">Đang hoạt động</option>
+          <option value="inactive">Đã tắt</option>
+        </SelectField>
+        {hasFilter && (
+          <button
+            type="button"
+            onClick={() => {
+              setKeyword("");
+              setFundedFilter("");
+              setAirlineFilter("");
+              setStatusFilter("all");
+            }}
+            className={pillLine}
+          >
+            Xoá bộ lọc
+          </button>
+        )}
+      </div>
+
       {actionError && modalState === null && <Notice>{actionError}</Notice>}
 
       {vouchersRes === undefined ? (
         <FormSkeleton rows={3} />
       ) : "error" in vouchersRes ? (
         <Notice>{vouchersRes.error.detail}</Notice>
+      ) : filteredVouchers.length === 0 ? (
+        <p className="text-muted">Không có voucher nào khớp bộ lọc.</p>
       ) : (
         <div className={tableBox}>
           <table aria-label="Bảng voucher" className="w-full border-collapse">
@@ -173,7 +276,7 @@ export default function VoucherList() {
               </tr>
             </thead>
             <tbody>
-              {vouchersRes.data.map((v) => (
+              {filteredVouchers.map((v) => (
                 <tr key={v.id}>
                   <td className={`${td} font-bold font-mono text-caption`}>{v.code}</td>
                   <td className={td}>

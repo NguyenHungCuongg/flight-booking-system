@@ -3663,13 +3663,18 @@ export interface operations {
     };
     list_6: {
         parameters: {
-            query: {
+            query?: {
+                q?: string;
                 from?: string;
                 to?: string;
+                fromDate?: string;
+                toDate?: string;
                 date?: string;
                 airline?: string;
                 status?: "SCHEDULED" | "CANCELLED";
-                pageable: components["schemas"]["Pageable"];
+                sort?: string;
+                page?: number;
+                size?: number;
             };
             header?: never;
             path?: never;

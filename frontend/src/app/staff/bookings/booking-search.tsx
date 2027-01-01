@@ -42,10 +42,11 @@ export default function BookingSearch() {
         className="grid gap-16 sm:grid-cols-[minmax(0,1fr)_220px_auto] sm:items-end print:hidden"
       >
         <Field
-          label="Mã đặt chỗ, email hoặc số điện thoại"
+          label="Mã đặt chỗ, liên hệ hoặc hành khách (tên, CCCD/hộ chiếu)"
           name="q"
           type="search"
           defaultValue={q}
+          placeholder="Nhập mã đặt chỗ, email, SĐT, họ tên hoặc số CCCD/hộ chiếu..."
         />
         <SelectField
           label="Trạng thái"
@@ -58,9 +59,16 @@ export default function BookingSearch() {
             </option>
           ))}
         </SelectField>
-        <button type="submit" className={pillPrimary}>
-          Tìm
-        </button>
+        <div className="flex flex-wrap items-center gap-10">
+          <button type="submit" className={pillPrimary}>
+            Tìm
+          </button>
+          {(q.trim() || status) && (
+            <Link href="/staff/bookings" className={pillLine}>
+              Xoá bộ lọc
+            </Link>
+          )}
+        </div>
       </Form>
 
       {res === undefined && <FormSkeleton rows={2} />}
