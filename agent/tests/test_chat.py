@@ -214,9 +214,15 @@ def test_parallel_tool_calls_cannot_leave_results_of_old_constraints():
 
 def test_budget_ends_the_turn_with_a_handoff():
     fake = FakeBackend()
-    dates = [f"2026-11-{d:02d}" for d in range(1, 12)]
-    out = turn(Chats().create("s1"), scripted(*[call("set_constraints", **{**ROUTE, "date": d}) for d in dates]),
-               "Đặt vé", fake.backend(), TODAY)
+    calls = [
+        *[call("set_constraints", **{**ROUTE, "date": f"2026-11-{d:02d}"}) for d in range(1, 5)],
+        *[call("airline_rules", airline=a) for a in ("VN", "VJ", "QH")],
+        call("read_policy", sections=["hoan-doi-hanh-ly#dieu-kien-chung"]),
+        call("read_policy", sections=["dieu-khoan#gia-ve"]),
+        call("list_my_bookings"),
+        call("list_recent_passengers"),
+    ]
+    out = turn(Chats().create("s1"), scripted(*calls), "Đặt vé", fake.backend(), TODAY)
     assert out["cards"][-1]["type"] == "handoff"
     assert "10 lần" in out["cards"][-1]["question"]
 

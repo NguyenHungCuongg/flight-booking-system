@@ -28,6 +28,23 @@ PROPOSAL_TTL_SECONDS = 900.0 # thời hạn hiệu lực của thẻ đề xuấ
 LOOP_WINDOW = 6      # xét 6 lời gọi tool gần nhất ...
 LOOP_REPEAT = 3      # ... cùng (tool, args) 3 lần = lặp
 STALL_LIMIT = 4      # 4 lời gọi tool liên tiếp đều lỗi = bế tắc (stall)
+LOOP_PRICE_STEP = 50_000      # làm tròn max_price theo bậc 50.000đ khi tính fingerprint chống lặp
+DEFAULT_TOOL_CALL_LIMIT = 4   # trần gọi mặc định cho mỗi loại tool trong một lượt
+TOOL_CALL_LIMITS: dict[str, int] = {
+    "search_flights": 3,
+    "propose_hold": 3,
+    "set_constraints": 4,
+    "read_policy": 3,
+    "airline_rules": 4,
+    "list_recent_passengers": 2,
+    "list_my_bookings": 2,
+    "get_booking": 4,
+    "refund_quote": 4,
+    "reschedule_options": 4,
+    "propose_cancel": 3,
+}
+_UPPER_KEYS = frozenset({"origin", "destination", "airline", "cabin", "code", "direction", "voucher_code", "gender"})
+_CLEARABLE_KEYS = frozenset({"depart_before", "depart_after", "max_price", "return_date", "airline"})
 RECENT_BOOKINGS = 3  # số booking gần nhất mà list_recent_passengers đọc
 MY_BOOKINGS = 10     # số booking gần nhất mà list_my_bookings đọc
 STATES = {"PENDING_PAYMENT": "chờ thanh toán", "ISSUED": "đã xuất vé", "EXPIRED": "hết hạn giữ chỗ",
@@ -212,6 +229,39 @@ def flights_url(c: Constraints | None) -> str:
     return f"/flights?{q}&returnDate={c.return_date}" if c.return_date else f"/flights?{q}"
 
 
+def canonicalize_args(tool: str, args: dict) -> dict:
+    """Chuẩn hoá tham số lời gọi tool để phát hiện lặp kể cả khi đổi hoa/thường, khoảng trắng hay giá sát nhau."""
+    if not isinstance(args, dict):
+        return {}
+
+    def _norm_value(key: str | None, value):
+        if isinstance(value, dict):
+            return {k: _norm_value(k, v) for k, v in value.items() if v is not None}
+        if isinstance(value, list):
+            items = [_norm_value(None, item) for item in value]
+            if tool == "read_policy" and key == "sections":
+                return sorted(items, key=lambda x: json.dumps(x, sort_keys=True, ensure_ascii=False, default=str))
+            return items
+        if isinstance(value, str):
+            text = " ".join(value.split())
+            if key in _CLEARABLE_KEYS and text.upper() == "NONE":
+                return "NONE"
+            if key in _UPPER_KEYS:
+                return text.upper()
+            value = text
+        if key in ("depart_before", "depart_after"):
+            norm, hint = normalise(key, value)
+            if hint is None:
+                return norm
+        elif key == "max_price":
+            norm, hint = normalise("max_price", value)
+            if hint is None:
+                return ((norm + LOOP_PRICE_STEP // 2) // LOOP_PRICE_STEP) * LOOP_PRICE_STEP
+        return value
+
+    return {k: _norm_value(k, v) for k, v in args.items() if v is not None}
+
+
 # =====================================================================
 # HARNESS
 # =====================================================================
@@ -264,6 +314,7 @@ class Harness:
     tokens_used: int = 0
     bad_citations: list[str] = field(default_factory=list)
     recent: deque = field(default_factory=lambda: deque(maxlen=LOOP_WINDOW))
+    tool_call_counts: dict[str, int] = field(default_factory=dict)
     held_code: str | None = None                         # booking đọc lại không khớp (hold_mismatch)
     cancel_code: str | None = None                       # booking huỷ không thành công (cancel_failed)
     price_change: tuple[int, int | None] | None = None   # (giá đã duyệt, giá re-quote) khi lệch giá
@@ -279,6 +330,7 @@ class Harness:
         self.trace, self.cards, self.stop_reason, self.model_calls = [], [], None, 0
         self.failed_steps, self.started_at, self.tokens_used, self.bad_citations = 0, time.monotonic(), 0, []
         self.recent, self.held_code, self.cancel_code, self.on_step = deque(maxlen=LOOP_WINDOW), None, None, on_step
+        self.tool_call_counts = {}
         self.price_change, self.requote_error, self.cancel_event = None, None, cancel_event
 
     @property
@@ -782,12 +834,14 @@ class Harness:
                         f"{self.constraints.to_prompt()}")
         return None
 
-    # ---- phát hiện lặp: cùng (tool, args) nhiều lần
+    # ---- phát hiện lặp: chuẩn hoá args + giới hạn theo loại tool
     def is_looping(self, tool: str, args: dict) -> bool:
-        fp = (tool, json.dumps(args, sort_keys=True))
-        looping = self.recent.count(fp) + 1 >= LOOP_REPEAT
+        self.tool_call_counts[tool] = self.tool_call_counts.get(tool, 0) + 1
+        limit = TOOL_CALL_LIMITS.get(tool, DEFAULT_TOOL_CALL_LIMIT)
+        fp = (tool, json.dumps(canonicalize_args(tool, args), sort_keys=True, ensure_ascii=False, default=str))
+        repeated = self.recent.count(fp) + 1 >= LOOP_REPEAT
         self.recent.append(fp)
-        return looping
+        return self.tool_call_counts[tool] > limit or repeated
 
     # ---- mọi lời gọi tool đều đi qua đây
     def execute(self, tool: str, args: dict) -> dict:
@@ -800,7 +854,13 @@ class Harness:
             result = {"status": "denied", "hint": "Khách đã dừng lượt xử lý."}
         elif self.is_looping(tool, args):
             self.stop("loop")
-            result = {"status": "denied", "hint": f"Lặp: {tool} với cùng tham số đã gọi {LOOP_REPEAT} lần."}
+            limit = TOOL_CALL_LIMITS.get(tool, DEFAULT_TOOL_CALL_LIMIT)
+            if self.tool_call_counts.get(tool, 0) > limit:
+                result = {"status": "denied",
+                          "hint": f"Lặp: {tool} đã gọi vượt giới hạn {limit} lần trong một lượt."}
+            else:
+                result = {"status": "denied",
+                          "hint": f"Lặp: {tool} với cùng tham số đã gọi {LOOP_REPEAT} lần."}
         elif reason := self.check_permission(tool, args):
             result = {"status": "denied", "hint": reason}
         else:

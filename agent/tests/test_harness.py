@@ -357,6 +357,7 @@ def test_baggage_weight_must_be_on_sale_or_empty():
         r = h.execute("propose_hold", dict(flight_ids=[122], fare_family_id=1, passengers=[PAX], baggage_kg=bad))
         assert r["status"] == "invalid_param" and "15, 20, 25, 30" in r["hint"]
     assert not [q for q in fake.requests if q.url.path == "/api/bookings/quote"]
+    h, fake = searched()
     r = h.execute("propose_hold", dict(flight_ids=[122], fare_family_id=1, passengers=[PAX], baggage_kg=0))
     assert r["status"] == "pending_approval" and h.proposal.body["baggage"] == []
 
@@ -495,8 +496,8 @@ def test_refund_quote_formats_money_and_links_c10():
 
 
 def test_malformed_passengers_are_invalid_not_a_crash():
-    h, _ = searched()
     for bad in (["Nguyễn Văn An"], '[{"full_name": "x"}]', {"full_name": "Nguyễn Văn An"}, [None]):
+        h, _ = searched()
         r = h.execute("propose_hold", dict(flight_ids=[122], fare_family_id=1, passengers=bad))
         assert r["status"] == "invalid_param"
 
@@ -523,10 +524,10 @@ def test_read_policy_fills_numbers_and_cites_each_section():
 
 
 def test_read_policy_rejects_bad_sections_without_calling_the_backend():
-    h, fake = ready()
     for sections in ([], "dieu-khoan#gia-ve", ["khong-co#muc"], ["dieu-khoan#gia-ve"] * 5):
+        h, fake = ready()
         assert h.execute("read_policy", {"sections": sections})["status"] == "invalid_param"
-    assert fake.requests == []
+        assert fake.requests == []
 
 
 def test_read_policy_reports_a_settings_error():
@@ -726,6 +727,67 @@ def test_cancel_event_stops_model_calls_skips_tools_and_keeps_earlier_stop_reaso
     with pytest.raises(StopRun):
         h3.before_model()
     assert h3.stop_reason == "international"
+
+
+def test_canonicalize_args_normalises_prices_codes_times_and_sections():
+    from flight_agent.core import canonicalize_args
+
+    # max_price quanh mốc 2 triệu làm tròn bậc 50.000đ về cùng bucket 2_000_000; bỏ khoá None; chuẩn mã và giờ
+    a = canonicalize_args("set_constraints", {
+        "origin": " sgn ", "destination": "dad", "date": "2026-10-30",
+        "depart_before": "9:00", "max_price": 1_999_999, "airline": None,
+    })
+    b = canonicalize_args("set_constraints", {
+        "origin": "SGN", "destination": "DAD", "date": "2026-10-30",
+        "depart_before": "09:00", "max_price": "2.000.000",
+    })
+    c = canonicalize_args("set_constraints", {
+        "origin": "SGN", "destination": "DAD", "date": "2026-10-30",
+        "depart_before": "09:00", "max_price": 2_024_999,
+    })
+    assert a == b == c and a["max_price"] == 2_000_000 and "airline" not in a
+
+    # read_policy đảo thứ tự sections vẫn cùng fingerprint
+    p1 = canonicalize_args("read_policy", {"sections": ["dieu-khoan#gia-ve", "hoan-doi-hanh-ly#dieu-kien-chung"]})
+    p2 = canonicalize_args("read_policy", {"sections": [" hoan-doi-hanh-ly#dieu-kien-chung ", "dieu-khoan#gia-ve"]})
+    assert p1 == p2
+
+
+def test_loop_detection_catches_price_jitter_and_case_variants():
+    # Đổi nhẹ max_price quanh 2 triệu (2_000_000, 2_000_001, 2_000_002) bị chặn ngay ở lần thứ 3.
+    h, _ = ready()
+    for price in (2_000_000, 2_000_001):
+        assert h.execute("set_constraints", {**ROUTE, "max_price": price})["status"] == "ok"
+    third = h.execute("set_constraints", {**ROUTE, "max_price": 2_000_002})
+    assert third["status"] == "denied" and h.stop_reason == "loop"
+
+    # Đổi hoa thường / khoảng trắng cho airline_rules bị chặn ở lần thứ 3.
+    h2, _ = ready()
+    assert h2.execute("airline_rules", {"airline": "vn"})["status"] == "ok"
+    assert h2.execute("airline_rules", {"airline": " VN "})["status"] == "ok"
+    blocked = h2.execute("airline_rules", {"airline": "Vn"})
+    assert blocked["status"] == "denied" and h2.stop_reason == "loop"
+
+
+def test_per_tool_call_cap_stops_alternating_or_varied_calls_before_budget():
+    # Đổi ngày liên tiếp cho set_constraints (không trùng fingerprint): vượt trần 4 lần -> chặn ở lần 5.
+    h, _ = ready()
+    for day in ("2026-10-30", "2026-10-31", "2026-11-01", "2026-11-02"):
+        assert h.execute("set_constraints", {**ROUTE, "date": day})["status"] == "ok"
+    fifth = h.execute("set_constraints", {**ROUTE, "date": "2026-11-03"})
+    assert fifth["status"] == "denied" and h.stop_reason == "loop" and "giới hạn 4" in fifth["hint"]
+
+    # Xen kẽ search_flights <-> airline_rules (mã hãng đổi mỗi lần): bị chặn sớm ở bước 6 (< BUDGET=10).
+    h2, _ = ready()
+    assert h2.execute("set_constraints", ROUTE)["status"] == "ok"
+    assert h2.execute("search_flights", {})["status"] == "ok"
+    assert h2.execute("airline_rules", {"airline": "VN"})["status"] == "ok"
+    assert h2.execute("search_flights", {})["status"] == "ok"
+    assert h2.execute("airline_rules", {"airline": "VJ"})["status"] == "ok"
+    third_search = h2.execute("search_flights", {})
+    assert third_search["status"] == "denied" and h2.stop_reason == "loop"
+    assert len(h2.trace) == 6 and len(h2.trace) < 10
+
 
 
 
