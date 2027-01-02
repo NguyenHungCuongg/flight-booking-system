@@ -93,12 +93,118 @@ cả "chi tiết") rồi mời khách xem /chinh-sach/dieu-khoan hoặc hỏi h�
 WEEKDAYS = ("thứ Hai", "thứ Ba", "thứ Tư", "thứ Năm", "thứ Sáu", "thứ Bảy", "Chủ nhật")
 
 
+def _unwrap_tool_data(content: str) -> str:
+    """Bóc lớp vỏ <tool_data>...</tool_data> (nếu có) trước khi đọc lại JSON để nén."""
+    if content.startswith("<tool_data>\n") and content.endswith("\n</tool_data>"):
+        return content.removeprefix("<tool_data>\n").removesuffix("\n</tool_data>")
+    return content
+
+
+def _fit_compacted(summary: dict, status: str, list_key: str | None = None,
+                   drop_keys: tuple[str, ...] = ()) -> str:
+    """Cắt dần trường phụ và phần tử cuối của danh sách để bản rút gọn luôn <= COMPACT_THRESHOLD."""
+    wrapped = wrap_tool_data(summary)
+    if len(wrapped) <= COMPACT_THRESHOLD:
+        return wrapped
+    for key in drop_keys:
+        if key in summary:
+            summary = {k: v for k, v in summary.items() if k != key}
+            wrapped = wrap_tool_data(summary)
+            if len(wrapped) <= COMPACT_THRESHOLD:
+                return wrapped
+    if list_key and isinstance(summary.get(list_key), list):
+        items = list(summary[list_key])
+        while items:
+            items.pop()
+            summary[list_key] = items
+            wrapped = wrap_tool_data(summary)
+            if len(wrapped) <= COMPACT_THRESHOLD:
+                return wrapped
+    return wrap_tool_data({"status": status, "compacted": True})
+
+
+def _compact_flight_item(item: dict) -> str:
+    if "outbound" in item:
+        o, r = item["outbound"], item["return"]
+        return (
+            f"{o['flights']} ids={o['flight_ids']} f={o['fare_family_id']} {o['depart'][11:16]}"
+            f"+{r['flights']} ids={r['flight_ids']} f={r['fare_family_id']} {r['depart'][11:16]} {item['price']}"
+        )
+    return f"{item['flights']} ids={item['flight_ids']} f={item['fare_family_id']} {item['depart'][11:16]} {item['price']}"
+
+
+def compact_tool_content(name: str | None, content: str) -> str:
+    """Rút gọn có cấu trúc kết quả tool cũ trong giới hạn COMPACT_THRESHOLD và giữ nguyên khung <tool_data>."""
+    try:
+        data = json.loads(_unwrap_tool_data(content))
+    except (ValueError, TypeError):
+        return wrap_tool_data({"status": "ok", "compacted": True})
+    if not isinstance(data, dict):
+        return wrap_tool_data({"status": "ok", "compacted": True})
+    status = str(data.get("status", "ok"))
+    if status != "ok":
+        summary: dict = {"status": status, "compacted": True}
+        for key in ("code", "total"):
+            if key in data:
+                summary[key] = data[key]
+        for key in ("hint", "detail"):
+            if isinstance(data.get(key), str) and data[key]:
+                summary[key] = data[key][:120]
+        return _fit_compacted(summary, status, drop_keys=("detail", "hint", "total", "code"))
+
+    if name == "search_flights":
+        rows = data.get("matching") or data.get("nearest") or []
+        label = "matching" if data.get("matching") else "nearest"
+        summary = {"status": "ok", "compacted": True,
+                   label: [_compact_flight_item(m) for m in rows if isinstance(m, dict)]}
+        return _fit_compacted(summary, status, list_key=label)
+    if name == "read_policy":
+        sections = [{"source": s.get("source"), "title": s.get("title")}
+                    for s in (data.get("sections") or []) if isinstance(s, dict)]
+        return _fit_compacted({"status": "ok", "compacted": True, "sections": sections},
+                              status, list_key="sections")
+    if name == "airline_rules":
+        summary = {"status": "ok", "compacted": True, "airline": data.get("airline"),
+                   "fares": [f.get("name") for f in (data.get("fares") or []) if isinstance(f, dict)]}
+        if data.get("baggage"):
+            summary["baggage"] = list(data["baggage"])
+        return _fit_compacted(summary, status, list_key="fares", drop_keys=("baggage",))
+    if name == "get_booking":
+        b = data.get("booking") if isinstance(data.get("booking"), dict) else {}
+        routes = [f for j in (b.get("journeys") or []) if isinstance(j, dict)
+                  for f in (j.get("flights") or [])]
+        summary = {"status": "ok", "compacted": True, "code": b.get("code"),
+                   "state": b.get("state"), "total": b.get("total"), "routes": routes}
+        return _fit_compacted(summary, status, list_key="routes", drop_keys=("total",))
+    if name == "list_my_bookings":
+        bookings = [{"code": b.get("code"), "state": b.get("state"), "total": b.get("total")}
+                    for b in (data.get("bookings") or []) if isinstance(b, dict)]
+        return _fit_compacted({"status": "ok", "compacted": True, "bookings": bookings},
+                              status, list_key="bookings")
+    if name == "list_recent_passengers":
+        passengers = [{"full_name": p.get("full_name"), "gender": p.get("gender"),
+                       "date_of_birth": p.get("date_of_birth")}
+                      for p in (data.get("passengers") or []) if isinstance(p, dict)]
+        return _fit_compacted({"status": "ok", "compacted": True, "passengers": passengers},
+                              status, list_key="passengers")
+    if name == "reschedule_options":
+        options = [f"{o.get('flights')} {o.get('depart')} +{o.get('amount_due')}"
+                   for o in (data.get("options") or []) if isinstance(o, dict)]
+        summary = {"status": "ok", "compacted": True, "options": options, "page": data.get("page")}
+        return _fit_compacted(summary, status, list_key="options", drop_keys=("page",))
+    return wrap_tool_data({"status": "ok", "compacted": True})
+
+
 def system_prompt(harness: Harness) -> str:
     # Có thứ trong tuần để model không phải tự tính "thứ 6 này" là ngày nào.
     weekday = WEEKDAYS[date.fromisoformat(harness.today).weekday()]
     text = SYSTEM_PROMPT.format(today=f"{weekday}, {harness.today}", no_info=NO_INFO)
     text += "\n\nMục lục chính sách (mã mục: tên mục (văn bản)):\n" + index(load_sections())
-    return f"{text}\n\n{harness.constraints.to_prompt()}" if harness.constraints else text
+    if harness.constraints:
+        text += f"\n\n{harness.constraints.to_prompt()}"
+    if found := harness.found_summary():
+        text += f"\n\n{found}"
+    return text
 
 
 def compact_history(history: list) -> list:
@@ -107,7 +213,7 @@ def compact_history(history: list) -> list:
     out = []
     for i, msg in enumerate(history):
         if i < last_human and isinstance(msg, ToolMessage) and len(str(msg.content)) > COMPACT_THRESHOLD:
-            out.append(ToolMessage(content='{"status": "ok", "compacted": true}',
+            out.append(ToolMessage(content=compact_tool_content(msg.name, str(msg.content)),
                                    tool_call_id=msg.tool_call_id, name=msg.name))
         else:
             out.append(msg)

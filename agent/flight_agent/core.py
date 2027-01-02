@@ -785,6 +785,27 @@ class Harness:
     def _nearest(self) -> list[dict]:
         return sorted((i for i in self.found if len(i["broken"]) == 1), key=lambda i: i["price"])[:2]
 
+    def found_summary(self) -> str:
+        """Tóm tắt an toàn tối đa 5 hành trình phù hợp gần nhất cho system prompt (không chèn tên gói tự do)."""
+        matching = sorted((i for i in self.found if not i["broken"]), key=lambda i: i["price"])[:MATCHING]
+        if not matching:
+            return ""
+        lines = ["Kết quả tìm chuyến gần nhất (rẻ nhất trước):"]
+        for m in matching:
+            if "outbound" in m:
+                o, r = m["outbound"], m["return"]
+                lines.append(
+                    f"- Đi {o['flights']} (flight_ids={o['flight_ids']}, fare_family_id={o['fare_family_id']}, "
+                    f"{o['depart'][11:16]}) + Về {r['flights']} (flight_ids={r['flight_ids']}, "
+                    f"fare_family_id={r['fare_family_id']}, {r['depart'][11:16]}), {_vnd(m['price'])} đ"
+                )
+            else:
+                lines.append(
+                    f"- {m['flights']} (flight_ids={m['flight_ids']}, fare_family_id={m['fare_family_id']}), "
+                    f"cất cánh {m['depart'][11:16]}, {_vnd(m['price'])} đ"
+                )
+        return "\n".join(lines)
+
     def stop(self, reason: str) -> None:
         self.stop_reason = self.stop_reason or reason
 
