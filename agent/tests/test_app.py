@@ -690,3 +690,48 @@ def test_multi_worker_apps_sync_dismiss_and_prevent_double_booking(tmp_path):
     assert len(fake.holds) == 1
 
 
+def test_dismiss_from_stale_worker_does_not_clobber_newer_turn_or_proposal_from_other_worker(tmp_path):
+    from flight_agent.chat import Chats
+    from flight_agent.core import Proposal
+
+    db = str(tmp_path / "stale-dismiss.sqlite3")
+    fake = FakeBackend()
+    h = {"Cookie": COOKIE, "X-XSRF-TOKEN": "from-header"}
+
+    app1 = create_app(model=scripted(*hold_flow()), backend_url="http://be",
+                      transport=fake.transport, today=lambda: "2026-10-26", db_path=db)
+    app2 = create_app(model=scripted(), backend_url="http://be",
+                      transport=fake.transport, today=lambda: "2026-10-26", db_path=db)
+    c1, c2 = TestClient(app1), TestClient(app2)
+
+    chat = c1.post("/agent/chats", headers=h).json()["chatId"]
+    pid1 = sent(c1, chat, "Lượt 1", h)["cards"][-1]["proposalId"]
+    # Worker 2 cache chat ở lượt 1 (pid1 còn PENDING).
+    assert c2.get(f"/agent/chats/{chat}", headers=h).json()["proposalId"] == pid1
+
+    # Kịch bản A: Worker 1 thêm tin nhắn "Lượt 2" (giữ nguyên pid1 PENDING), rồi worker 2 gọi /dismiss pid1.
+    s1 = Chats(db)
+    c1_chat = s1.get(chat, "user:3")
+    c1_chat.shown.append({"from": "user", "text": "Lượt 2"})
+    s1.save(c1_chat)
+
+    assert c2.post(f"/agent/chats/{chat}/proposals/{pid1}/dismiss", headers=h).status_code == 200
+    after_dismiss = Chats(db).get(chat, "user:3")
+    assert any(e.get("text") == "Lượt 2" for e in after_dismiss.shown)
+    assert s1._conn.execute("SELECT status FROM proposals WHERE id = ?", (pid1,)).fetchone()[0] == "DISMISSED"
+
+    # Kịch bản B: Worker 2 tạo đề xuất mới p2-newer trong SQLite, rồi worker 1 (cache cũ chỉ biết pid1) save().
+    c2_fresh = Chats(db).get(chat, "user:3")
+    c2_fresh.harness.proposal = Proposal("p2-newer", {"journeys": []}, 1_850_000, {"type": "proposal", "proposalId": "p2-newer"})
+    s_other = Chats(db)
+    s_other.save(c2_fresh)
+
+    c1_stale = s1.get(chat, "user:3")
+    c1_stale.shown.append({"from": "user", "text": "Câu hỏi phụ"})
+    s1.save(c1_stale)
+
+    assert s1._conn.execute("SELECT status FROM proposals WHERE id = 'p2-newer'").fetchone()[0] == "PENDING"
+
+
+
+

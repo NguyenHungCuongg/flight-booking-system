@@ -129,6 +129,7 @@ class Chat:
     # Các lượt trang đã hiển thị (tin của khách, kết quả mỗi lượt) để dựng lại khung chat khi F5.
     shown: list = field(default_factory=list)
     updated_at: float = field(default_factory=time.time)
+    synced_proposal_id: str | None = None
     deleted: bool = False
     lock: threading.RLock = field(default_factory=threading.RLock)
 
@@ -267,24 +268,29 @@ class Chats:
             self._conn.execute("DELETE FROM chats WHERE id = ? AND owner = ?", (cid, owner))
 
     def _sync_proposal(self, chat: Chat, now: float) -> None:
-        """Đồng bộ đề xuất hiện tại xuống bảng `proposals` (dùng INSERT OR IGNORE để không lật trạng thái đã duyệt)."""
+        """Đồng bộ riêng đề xuất worker này đã biết xuống bảng `proposals` (không quét mù đề xuất của worker khác)."""
         prop = chat.harness.proposal
+        prev = chat.synced_proposal_id
         if prop is None:
-            self._conn.execute(
-                "UPDATE proposals SET status = 'DISMISSED' WHERE chat_id = ? AND status = 'PENDING'",
-                (chat.id,),
-            )
+            if prev is not None:
+                self._conn.execute(
+                    "UPDATE proposals SET status = 'DISMISSED' WHERE id = ? AND chat_id = ? AND status = 'PENDING'",
+                    (prev, chat.id),
+                )
+                chat.synced_proposal_id = None
             return
-        self._conn.execute(
-            "UPDATE proposals SET status = 'SUPERSEDED' WHERE chat_id = ? AND status = 'PENDING' AND id != ?",
-            (chat.id, prop.id),
-        )
+        if prev is not None and prev != prop.id:
+            self._conn.execute(
+                "UPDATE proposals SET status = 'SUPERSEDED' WHERE id = ? AND chat_id = ? AND status = 'PENDING'",
+                (prev, chat.id),
+            )
         self._conn.execute(
             "INSERT OR IGNORE INTO proposals(id, chat_id, owner, status, expires_at, payload) "
             "VALUES (?, ?, ?, 'PENDING', ?, ?)",
             (prop.id, chat.id, chat.owner, prop.created_at + PROPOSAL_TTL_SECONDS,
              json.dumps(asdict(prop), ensure_ascii=False)),
         )
+        chat.synced_proposal_id = prop.id
 
     def _serialize(self, chat: Chat, now: float) -> tuple[str, float | None]:
         """Chuẩn hoá tiêu đề, dọn đề xuất hết hạn và tuần tự hoá payload kèm hạn đề xuất."""
@@ -364,13 +370,15 @@ class Chats:
                 )
                 chat = Chat(chat_id, owner, title=row[1], harness=h,
                             history=list(messages_from_dict(data.get("history") or [])),
-                            shown=data.get("shown") or [], updated_at=row[2])
+                            shown=data.get("shown") or [], updated_at=row[2],
+                            synced_proposal_id=h.proposal.id if h.proposal else None)
                 self._chats[chat_id] = chat
             if chat.owner != owner:
                 return None
             if chat.harness.proposal is not None:
                 if chat.harness.proposal.is_expired(now):
                     chat.harness.proposal = None
+                    chat.synced_proposal_id = None
                 else:
                     prow = self._conn.execute(
                         "SELECT status, expires_at FROM proposals WHERE id = ?",
@@ -378,7 +386,26 @@ class Chats:
                     ).fetchone()
                     if prow is not None and (prow[0] != "PENDING" or prow[1] <= now):
                         chat.harness.proposal = None
+                        chat.synced_proposal_id = None
             return chat
+
+    def refresh_chat(self, chat: Chat) -> None:
+        """Nạp lại constraints, found, history, shown và known_names mới nhất từ SQLite vào object Chat đang giữ."""
+        with self._db_lock:
+            row = self._conn.execute(
+                "SELECT title, updated_at, payload FROM chats WHERE id = ? AND owner = ?",
+                (chat.id, chat.owner),
+            ).fetchone()
+            if not row:
+                return
+            data = json.loads(row[2])
+            chat.title = row[0]
+            chat.updated_at = row[1]
+            chat.shown = data.get("shown") or []
+            chat.history = list(messages_from_dict(data.get("history") or []))
+            chat.harness.constraints = Constraints(**data["constraints"]) if data.get("constraints") else None
+            chat.harness.found = data.get("found") or []
+            chat.harness.known_names = {k: (v[0], v[1]) for k, v in (data.get("known_names") or {}).items()}
 
     def claim_proposal(self, chat_id: str, owner: str, proposal_id: str,
                        now: float | None = None) -> Proposal | None:
@@ -408,17 +435,32 @@ class Chats:
             )
 
     def dismiss_proposal(self, chat_id: str, owner: str, proposal_id: str) -> bool:
-        """Đánh dấu DISMISSED một đề xuất PENDING và đồng bộ cache RAM của worker hiện tại."""
+        """Đánh dấu DISMISSED một đề xuất PENDING và cập nhật ngay cột chats/RAM mà không ghi đè lượt mới của worker khác."""
         with self._tx():
             cur = self._conn.execute(
                 "UPDATE proposals SET status = 'DISMISSED' "
                 "WHERE id = ? AND chat_id = ? AND owner = ? AND status = 'PENDING'",
                 (proposal_id, chat_id, owner),
             )
+            if cur.rowcount > 0:
+                row = self._conn.execute(
+                    "SELECT payload FROM chats WHERE id = ? AND owner = ?",
+                    (chat_id, owner),
+                ).fetchone()
+                if row is not None:
+                    data = json.loads(row[0])
+                    prop = data.get("proposal")
+                    if isinstance(prop, dict) and prop.get("id") == proposal_id:
+                        data["proposal"] = None
+                        self._conn.execute(
+                            "UPDATE chats SET payload = ?, proposal_expires_at = NULL WHERE id = ? AND owner = ?",
+                            (json.dumps(data, ensure_ascii=False), chat_id, owner),
+                        )
             chat = self._chats.get(chat_id)
             if (chat is not None and chat.owner == owner and chat.harness.proposal
                     and chat.harness.proposal.id == proposal_id):
                 chat.harness.proposal = None
+                chat.synced_proposal_id = None
             return cur.rowcount > 0
 
     def list_for(self, owner: str, limit: int = LIST_CHATS_LIMIT) -> list[dict]:
@@ -569,8 +611,11 @@ def approve(chat: Chat, model, proposal_id: str, backend: Backend, today: str,
             if proposal is None:
                 if h.proposal is not None and h.proposal.id == proposal_id:
                     h.proposal = None
+                    chat.synced_proposal_id = None
                 raise LookupError(proposal_id)
             h.proposal = None       # đồng bộ RAM ngay sau khi SQLite đã khoá IN_PROGRESS
+            chat.synced_proposal_id = None
+            store.refresh_chat(chat)
         else:
             proposal = h.proposal
             if proposal is not None and proposal.is_expired():
@@ -642,6 +687,15 @@ def approve(chat: Chat, model, proposal_id: str, backend: Backend, today: str,
         try:
             created = backend.post("/api/bookings", proposal.body)
         except BackendError as e:
+            if e.status == 0 or e.status >= 500:
+                # Lỗi mạng/timeout hoặc 5xx sau khi đã gửi POST /api/bookings: kết quả chưa chắc chắn,
+                # giữ nguyên IN_PROGRESS trong SQLite và bàn giao kiểm tra /bookings thay vì báo FAILED hay đề xuất đơn mới.
+                h.stop("hold_uncertain")
+                out = _handoff(chat)
+                if store is not None:
+                    store.save(chat)
+                log_turn(chat.id, "approve", h, int((time.monotonic() - t0) * 1000))
+                return out
             _finish("FAILED")
             if e.status in (401, 403):
                 h.backend_error(e)

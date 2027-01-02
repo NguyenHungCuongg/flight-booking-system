@@ -998,6 +998,8 @@ class Harness:
             "requote_failed": requote_failed,
             "hold_mismatch": f"Booking {self.held_code} đọc lại không khớp với thẻ đã duyệt. "
                              f"Bạn kiểm tra ở /bookings/{self.held_code} nhé?",
+            "hold_uncertain": "Chưa xác định được kết quả giữ chỗ do lỗi kết nối hoặc hệ thống. "
+                              "Bạn vui lòng kiểm tra danh sách đơn ở /bookings trước khi đặt lại nhé?",
             "cancel_failed": f"Không huỷ được đặt chỗ {self.cancel_code}. "
                              f"Bạn kiểm tra và tự huỷ ở /bookings/{self.cancel_code} nhé?",
             "cancelled": f"Bạn đã dừng lượt xử lý này. Bạn nhắn lại yêu cầu mới hay tự đặt trên {url}?",

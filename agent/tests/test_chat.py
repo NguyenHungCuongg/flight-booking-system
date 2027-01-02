@@ -1201,5 +1201,82 @@ def test_sqlite_migration_backfills_proposals_table_from_existing_chats(tmp_path
     assert store.claim_proposal("c1", "user:3", "p-legacy", now=now + 2) is None
 
 
+def test_approve_on_stale_worker_refreshes_constraints_from_sqlite_before_is_done(tmp_path):
+    db = tmp_path / "stale-constraints.sqlite3"
+    fake = FakeBackend()
+    store1, store2 = Chats(db), Chats(db)
+    chat1 = store1.create("user:3")
+    # Worker 2 cache chat từ lúc constraints còn None (ngay sau create).
+    chat2 = store2.get(chat1.id, "user:3")
+    assert chat2 is not None and chat2.harness.constraints is None
+
+    # Worker 1 đặt ràng buộc và tạo proposal.
+    out = turn(
+        chat1,
+        scripted(
+            call("set_constraints", **ROUTE),
+            call("search_flights"),
+            call("propose_hold", flight_ids=[122], fare_family_id=1, passengers=[PAX]),
+            AIMessage(content="Bấm Giữ chỗ nhé."),
+        ),
+        "Đặt vé",
+        fake.backend(),
+        TODAY,
+        store=store1,
+    )
+    pid = out["cards"][-1]["proposalId"]
+
+    # Approve rơi vào worker 2 có RAM constraints=None -> vẫn phải đọc lại SQLite và trả held (không hold_mismatch).
+    res = approve(chat2, scripted(), pid, fake.backend(), TODAY, store=store2)
+    assert res["cards"][0]["type"] == "held" and res["cards"][0]["code"] == "K7M2QX"
+    assert store1._conn.execute("SELECT status FROM proposals WHERE id = ?", (pid,)).fetchone()[0] == "USED"
+
+
+def test_approve_keeps_in_progress_and_hands_off_on_ambiguous_hold_timeout_or_5xx(tmp_path):
+    import httpx
+
+    for status_err, exc_factory in (
+        ("NETWORK", lambda req: httpx.ReadTimeout("timeout", request=req)),
+        ("HTTP_503", lambda req: httpx.Response(503, json={"code": "INTERNAL_ERROR", "detail": "Down"})),
+    ):
+        db = tmp_path / f"ambig-{status_err}.sqlite3"
+        fake = FakeBackend()
+        store = Chats(db)
+        chat = store.create("user:3")
+        out = turn(
+            chat,
+            scripted(
+                call("set_constraints", **ROUTE),
+                call("search_flights"),
+                call("propose_hold", flight_ids=[122], fare_family_id=1, passengers=[PAX]),
+                AIMessage(content="Bấm Giữ chỗ nhé."),
+            ),
+            "Đặt vé",
+            fake.backend(),
+            TODAY,
+            store=store,
+        )
+        pid = out["cards"][-1]["proposalId"]
+        orig_handle = fake.handle
+
+        def fail_hold(request, _orig=orig_handle, _exc=exc_factory):
+            if request.method == "POST" and request.url.path == "/api/bookings":
+                res = _exc(request)
+                if isinstance(res, Exception):
+                    raise res
+                return res
+            return _orig(request)
+
+        fake.handle = fail_hold
+        fake.transport = httpx.MockTransport(fail_hold)
+
+        # Model không có lời gọi dự phòng: nếu approve gọi turn() sẽ ném StopIteration.
+        res = approve(chat, scripted(), pid, fake.backend(), TODAY, store=store)
+        assert res["cards"][-1]["type"] == "handoff"
+        assert "/bookings" in res["cards"][-1]["question"]
+        assert store._conn.execute("SELECT status FROM proposals WHERE id = ?", (pid,)).fetchone()[0] == "IN_PROGRESS"
+
+
+
 
 

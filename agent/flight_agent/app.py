@@ -300,11 +300,7 @@ def create_app(model=None, backend_url: str | None = None, transport: httpx.Base
         with chat.lock:
             if chat.deleted:
                 raise HTTPException(404, "Không tìm thấy cuộc trò chuyện.")
-            dismissed = chats.dismiss_proposal(chat.id, owner, proposal_id)
-            if dismissed or (chat.harness.proposal and chat.harness.proposal.id == proposal_id):
-                if chat.harness.proposal and chat.harness.proposal.id == proposal_id:
-                    chat.harness.proposal = None
-                chats.save(chat)
+            chats.dismiss_proposal(chat.id, owner, proposal_id)
 
     @app.post("/agent/chats/{chat_id}/proposals/{proposal_id}/approve")
     def approve_proposal(chat_id: str, proposal_id: str, request: Request):
