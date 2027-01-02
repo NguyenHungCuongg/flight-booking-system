@@ -295,12 +295,15 @@ def create_app(model=None, backend_url: str | None = None, transport: httpx.Base
     # Khách bấm "Sửa": đề xuất hết hiệu lực, F5 thì thẻ không mở lại.
     @app.post("/agent/chats/{chat_id}/proposals/{proposal_id}/dismiss")
     def dismiss_proposal(chat_id: str, proposal_id: str, request: Request):
-        chat = chat_of(request, chat_id)
+        owner = require_owner(request)
+        chat = chat_of(request, chat_id, owner)
         with chat.lock:
             if chat.deleted:
                 raise HTTPException(404, "Không tìm thấy cuộc trò chuyện.")
-            if chat.harness.proposal and chat.harness.proposal.id == proposal_id:
-                chat.harness.proposal = None
+            dismissed = chats.dismiss_proposal(chat.id, owner, proposal_id)
+            if dismissed or (chat.harness.proposal and chat.harness.proposal.id == proposal_id):
+                if chat.harness.proposal and chat.harness.proposal.id == proposal_id:
+                    chat.harness.proposal = None
                 chats.save(chat)
 
     @app.post("/agent/chats/{chat_id}/proposals/{proposal_id}/approve")

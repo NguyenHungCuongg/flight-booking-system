@@ -650,3 +650,43 @@ def test_send_redacts_pii_in_shown_title_and_sqlite_even_when_turn_crashes(tmp_p
         dump = " ".join(f"{t} {p}" for t, p in conn.execute("SELECT title, payload FROM chats").fetchall())
     assert "079204001234" not in dump and "4532" not in dump
 
+
+def test_multi_worker_apps_sync_dismiss_and_prevent_double_booking(tmp_path):
+    db = str(tmp_path / "workers-app.sqlite3")
+    fake = FakeBackend(hold_delay=0.08)
+    h = {"Cookie": COOKIE, "X-XSRF-TOKEN": "from-header"}
+
+    app1 = create_app(model=scripted(*hold_flow(), *hold_flow()), backend_url="http://be",
+                      transport=fake.transport, today=lambda: "2026-10-26", db_path=db)
+    app2 = create_app(model=scripted(), backend_url="http://be",
+                      transport=fake.transport, today=lambda: "2026-10-26", db_path=db)
+    c1, c2 = TestClient(app1), TestClient(app2)
+
+    # Kịch bản 1: Worker 1 tạo proposal -> Worker 2 gọi /dismiss -> Worker 1 thấy proposalId=None và approve bị 404.
+    chat1 = c1.post("/agent/chats", headers=h).json()["chatId"]
+    pid1 = sent(c1, chat1, "Đặt vé", h)["cards"][-1]["proposalId"]
+    assert c2.post(f"/agent/chats/{chat1}/proposals/{pid1}/dismiss", headers=h).status_code == 200
+    assert c1.get(f"/agent/chats/{chat1}", headers=h).json()["proposalId"] is None
+    assert c1.post(f"/agent/chats/{chat1}/proposals/{pid1}/approve", headers=h).status_code == 404
+    assert fake.holds == []
+
+    # Kịch bản 2: Worker 1 tạo proposal mới -> cả 2 worker cùng đọc trước rồi gọi /approve đồng thời -> đúng 1 booking.
+    chat2 = c1.post("/agent/chats", headers=h).json()["chatId"]
+    pid2 = sent(c1, chat2, "Đặt vé", h)["cards"][-1]["proposalId"]
+    assert c2.get(f"/agent/chats/{chat2}", headers=h).json()["proposalId"] == pid2
+
+    barrier = threading.Barrier(2)
+    statuses = []
+
+    def hit(client_obj):
+        barrier.wait()
+        statuses.append(client_obj.post(f"/agent/chats/{chat2}/proposals/{pid2}/approve", headers=h).status_code)
+
+    t1 = threading.Thread(target=hit, args=(c1,))
+    t2 = threading.Thread(target=hit, args=(c2,))
+    t1.start(); t2.start(); t1.join(); t2.join()
+
+    assert sorted(statuses) == [200, 404]
+    assert len(fake.holds) == 1
+
+

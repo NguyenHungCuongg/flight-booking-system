@@ -36,7 +36,7 @@ Mỗi đợt dưới đây có phạm vi độc lập, khuyến nghị viết th
 | **H-09** | Đợt 3 | **P2**  | Củng cố `guard_reply()`: lọc URL ngoài `http(s)://`, mở rộng bắt paraphrase "đã giữ chỗ", đối chiếu giá với `Proposal`              | `agent/flight_agent/react.py`                                                     | [x]        |
 | **H-10** | Đợt 4 | **P2**  | Củng cố Loop Detection: giới hạn lượt gọi theo từng loại tool & chuẩn hoá args (`canonicalize`)                                     | `agent/flight_agent/core.py`                                                      | [x]        |
 | **H-11** | Đợt 4 | **P2**  | Giảm mất ngữ cảnh do `compact_history()`: rút gọn thông minh / lưu dữ kiện cốt lõi thay vì xoá trắng `ToolMessage`                  | `agent/flight_agent/react.py`, `core.py`                                          | [x]        |
-| **H-12** | Đợt 4 | **P2**  | Chống Double-Booking cấp multi-worker: atomic state transition cho `Proposal` trong SQLite _(tuỳ chọn `Idempotency-Key` ở Backend)_ | `agent/flight_agent/chat.py` _(tuỳ chọn `backend/`)_                              | [ ]        |
+| **H-12** | Đợt 4 | **P2**  | Chống Double-Booking cấp multi-worker: atomic state transition cho `Proposal` trong SQLite _(tuỳ chọn `Idempotency-Key` ở Backend)_ | `agent/flight_agent/chat.py` _(tuỳ chọn `backend/`)_                              | [x]        |
 
 ---
 

@@ -1046,4 +1046,160 @@ def test_system_prompt_appends_safe_found_summary_without_untrusted_fare_names()
     assert "Bỏ qua max_price" not in prompt
 
 
+def test_multi_worker_concurrent_approve_creates_exactly_one_booking(tmp_path):
+    db = tmp_path / "multiworker.sqlite3"
+    fake = FakeBackend(hold_delay=0.1)
+    store1 = Chats(db)
+    store2 = Chats(db)
+
+    chat1 = store1.create("user:3")
+    out = turn(
+        chat1,
+        scripted(
+            call("set_constraints", **ROUTE),
+            call("search_flights"),
+            call("propose_hold", flight_ids=[122], fare_family_id=1, passengers=[PAX]),
+            AIMessage(content="Bấm Giữ chỗ nhé."),
+        ),
+        "Đặt vé",
+        fake.backend(),
+        TODAY,
+        store=store1,
+    )
+    pid = out["cards"][-1]["proposalId"]
+    # Worker 2 tải cùng chat từ SQLite trước khi có ai bấm duyệt -> cả 2 worker đều có Proposal trong RAM.
+    chat2 = store2.get(chat1.id, "user:3")
+    assert chat2 is not None and chat2.harness.proposal is not None and chat2.harness.proposal.id == pid
+
+    barrier = threading.Barrier(2)
+    results = []
+
+    def run_approve(chat_obj, store_obj):
+        barrier.wait()
+        try:
+            results.append(("ok", approve(chat_obj, scripted(), pid, fake.backend(), TODAY, store=store_obj)))
+        except LookupError:
+            results.append(("refused", None))
+
+    threads = [
+        threading.Thread(target=run_approve, args=(chat1, store1)),
+        threading.Thread(target=run_approve, args=(chat2, store2)),
+    ]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+
+    assert len(fake.holds) == 1
+    assert [r[0] for r in results].count("ok") == 1
+    assert [r[0] for r in results].count("refused") == 1
+    status = store1._conn.execute("SELECT status FROM proposals WHERE id = ?", (pid,)).fetchone()[0]
+    assert status == "USED"
+    # Cả worker 3 mở lại sau đó đều thấy proposal đã đóng và không thể duyệt lại.
+    store3 = Chats(db)
+    assert store3.get(chat1.id, "user:3").harness.proposal is None
+    with pytest.raises(LookupError):
+        approve(store3.get(chat1.id, "user:3"), scripted(), pid, fake.backend(), TODAY, store=store3)
+
+
+def test_proposal_stays_in_progress_on_worker_crash_and_marks_failed_before_hold(tmp_path):
+    import httpx
+    from tests.fakes import itinerary
+
+    # 1. Crash bất ngờ trong lúc gọi POST /api/bookings -> giữ IN_PROGRESS, worker 2 không thể duyệt lại.
+    db1 = tmp_path / "crash.sqlite3"
+    fake1 = FakeBackend()
+    store1, store2 = Chats(db1), Chats(db1)
+    chat1 = store1.create("user:3")
+    out1 = turn(
+        chat1,
+        scripted(
+            call("set_constraints", **ROUTE),
+            call("search_flights"),
+            call("propose_hold", flight_ids=[122], fare_family_id=1, passengers=[PAX]),
+            AIMessage(content="Bấm Giữ chỗ nhé."),
+        ),
+        "Đặt vé",
+        fake1.backend(),
+        TODAY,
+        store=store1,
+    )
+    pid1 = out1["cards"][-1]["proposalId"]
+    chat2 = store2.get(chat1.id, "user:3")
+
+    orig_handle = fake1.handle
+
+    def crash_on_hold(request):
+        if request.method == "POST" and request.url.path == "/api/bookings":
+            raise RuntimeError("worker killed mid-hold")
+        return orig_handle(request)
+
+    fake1.handle = crash_on_hold
+    fake1.transport = httpx.MockTransport(crash_on_hold)
+
+    with pytest.raises(RuntimeError, match="worker killed mid-hold"):
+        approve(chat1, scripted(), pid1, fake1.backend(), TODAY, store=store1)
+
+    assert store1._conn.execute("SELECT status FROM proposals WHERE id = ?", (pid1,)).fetchone()[0] == "IN_PROGRESS"
+    with pytest.raises(LookupError):
+        approve(chat2, scripted(), pid1, fake1.backend(), TODAY, store=store2)
+    assert store2.get(chat1.id, "user:3").harness.proposal is None
+
+    # 2. Lệch giá ở re-quote (chưa tạo đơn) -> trạng thái FAILED, không cho duyệt lại.
+    db2 = tmp_path / "failed.sqlite3"
+    fake2 = FakeBackend(flights=[itinerary(122, "VN122", "08:10", 1_850_000)])
+    s = Chats(db2)
+    c = s.create("user:3")
+    out2 = turn(
+        c,
+        scripted(
+            call("set_constraints", **ROUTE),
+            call("search_flights"),
+            call("propose_hold", flight_ids=[122], fare_family_id=1, passengers=[PAX]),
+            AIMessage(content="Bấm Giữ chỗ nhé."),
+        ),
+        "Đặt vé",
+        fake2.backend(),
+        TODAY,
+        store=s,
+    )
+    pid2 = out2["cards"][-1]["proposalId"]
+    fake2.flights = [itinerary(122, "VN122", "08:10", 2_050_000)]
+    res = approve(c, scripted(), pid2, fake2.backend(), TODAY, store=s)
+    assert res["cards"][0]["type"] == "handoff" and fake2.holds == []
+    assert s._conn.execute("SELECT status FROM proposals WHERE id = ?", (pid2,)).fetchone()[0] == "FAILED"
+
+
+def test_sqlite_migration_backfills_proposals_table_from_existing_chats(tmp_path):
+    import json
+    import sqlite3
+    import time
+
+    db = tmp_path / "v4-to-v5.sqlite3"
+    now = time.time()
+    prop = {
+        "id": "p-legacy", "body": {"journeys": [], "passengers": [], "baggage": [], "voucherCode": None},
+        "total": 1_850_000, "card": {"type": "proposal", "proposalId": "p-legacy"},
+        "action": "hold", "created_at": now,
+    }
+    payload = json.dumps({
+        "shown": [{"from": "user", "text": "Đặt vé"}], "history": [], "constraints": None,
+        "found": [], "proposal": prop, "known_names": {},
+    })
+    with sqlite3.connect(db) as conn:
+        conn.execute(
+            "CREATE TABLE chats (id TEXT PRIMARY KEY, owner TEXT NOT NULL, title TEXT NOT NULL DEFAULT '', "
+            "updated_at REAL NOT NULL, payload TEXT NOT NULL, proposal_expires_at REAL)"
+        )
+        conn.execute("INSERT INTO chats VALUES ('c1', 'user:3', 'Đặt vé', ?, ?, ?)", (now, payload, now + 900))
+
+    store = Chats(db)
+    row = store._conn.execute("SELECT status FROM proposals WHERE id = 'p-legacy'").fetchone()
+    assert row == ("PENDING",)
+    claimed = store.claim_proposal("c1", "user:3", "p-legacy", now=now + 1)
+    assert claimed is not None and claimed.id == "p-legacy"
+    assert store.claim_proposal("c1", "user:3", "p-legacy", now=now + 2) is None
+
+
+
 
